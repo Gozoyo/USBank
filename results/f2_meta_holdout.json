@@ -1,0 +1,26 @@
+{
+  "mode": "holdout",
+  "taus": [
+    0.05,
+    0.1,
+    0.5
+  ],
+  "shrink_k": 8,
+  "freeze": "2025Q4",
+  "xgb": {
+    "objective": "reg:quantileerror",
+    "quantile_alpha": [
+      0.05,
+      0.1,
+      0.5
+    ],
+    "n_estimators": 300,
+    "learning_rate": 0.05,
+    "max_depth": 3,
+    "subsample": 0.8,
+    "colsample_bytree": 0.8,
+    "min_child_weight": 20,
+    "tree_method": "hist",
+    "random_state": 0
+  }
+}

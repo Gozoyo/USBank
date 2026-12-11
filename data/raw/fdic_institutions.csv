@@ -1,0 +1,316 @@
+ACTIVE,INACTIVE,STNAME,ENDEFYMD,CERT,NAME,ID,CHANGEC1
+1,0,Massachusetts,12/31/9999,14,State Street Bank and Trust Company,14,
+1,0,Arkansas,12/31/9999,110,Bank OZK,110,
+1,0,Florida,12/31/9999,131,Seacoast National Bank,131,810.0
+1,0,Kentucky,12/31/9999,258,Stock Yards Bank & Trust Company,258,810.0
+1,0,New York,12/31/9999,588,Manufacturers and Traders Trust Company,588,820.0
+1,0,New York,12/31/9999,623,Deutsche Bank Trust Company Americas,623,
+1,0,Ohio,12/31/9999,628,"JPMorgan Chase Bank, National Association",628,820.0
+1,0,New York,12/31/9999,639,The Bank of New York Mellon,639,
+0,1,Delaware,12/31/9999,680,Wilmington Trust Company,680,
+1,0,West Virginia,12/31/9999,803,"WesBanco Bank, Inc.",803,810.0
+0,1,Georgia,12/07/2019,867,SunTrust Bank,867,223.0
+0,1,Georgia,01/02/2026,873,Synovus Bank,873,223.0
+0,1,Illinois,05/27/2005,906,Harris Trust and Savings Bank,906,223.0
+1,0,Illinois,12/31/9999,913,The Northern Trust Company,913,
+0,1,Texas,02/01/2026,983,Comerica Bank,983,223.0
+0,1,Michigan,04/12/2013,986,Citizens Bank,986,223.0
+0,1,Michigan,09/30/2009,993,Fifth Third Bank,993,223.0
+0,1,Michigan,08/01/2019,1003,Chemical Bank,1003,223.0
+0,1,Wisconsin,07/05/2011,1020,M&I Marshall and Ilsley Bank,1020,223.0
+1,0,Montana,12/31/9999,1105,First Interstate Bank,1105,
+1,0,California,12/31/9999,1225,Farmers and Merchants Bank of Long Beach,1225,
+1,0,Washington,12/31/9999,1281,Washington Trust Bank,1281,
+1,0,California,12/31/9999,1768,Mechanics Bank,1768,
+1,0,Utah,12/31/9999,2270,"Zions Bancorporation, N.A.",2270,820.0
+0,1,Rhode Island,06/13/2005,2558,Fleet National Bank,2558,223.0
+0,1,Kentucky,07/22/2006,2756,National City Bank of Kentucky,2756,223.0
+1,0,Texas,12/31/9999,3066,First Financial Bank,3066,510.0
+0,1,Texas,01/01/2025,3076,Independent Bank,3076,223.0
+1,0,North Carolina,12/31/9999,3510,"Bank of America, National Association",3510,
+1,0,South Dakota,12/31/9999,3511,"Wells Fargo Bank, National Association",3511,820.0
+0,1,California,02/02/2023,3514,Bank of the West,3514,223.0
+0,1,Illinois,05/04/2019,3628,"MB Financial Bank, National Association",3628,223.0
+0,1,Illinois,02/16/2022,3709,First Midwest Bank,3709,223.0
+1,0,Indiana,12/31/9999,3832,Old National Bank,3832,810.0
+1,0,Arkansas,12/31/9999,3890,Simmons Bank,3890,820.0
+1,0,Oklahoma,12/31/9999,4063,MidFirst Bank,4063,810.0
+1,0,Oklahoma,12/31/9999,4214,"BOKF, National Association",4214,
+1,0,Oklahoma,12/31/9999,4239,First United Bank and Trust Company,4239,470.0
+1,0,Virginia,12/31/9999,4297,"Capital One, National Association",4297,
+0,1,Indiana,07/22/2006,4347,National City Bank of Indiana,4347,223.0
+1,0,Indiana,12/31/9999,4365,First Merchants Bank,4365,810.0
+1,0,Texas,12/31/9999,4767,"Sunflower Bank, National Association",4767,810.0
+0,1,Maryland,04/01/2025,4865,Sandy Spring Bank,4865,223.0
+1,0,Tennessee,12/31/9999,4977,First Horizon Bank,4977,
+0,1,Tennessee,04/22/2005,4978,National Bank of Commerce,4978,223.0
+0,1,Tennessee,06/30/2005,4979,"Union Planters Bank, National Association",4979,223.0
+1,0,Mississippi,12/31/9999,4988,Trustmark Bank,4988,510.0
+0,1,Georgia,10/29/2021,4999,"Cadence Bank, N.A.",4999,223.0
+0,1,Illinois,07/22/2006,5029,National City Bank of the Midwest,5029,223.0
+1,0,Texas,12/31/9999,5146,"Wells Fargo Bank South Central, National Association",5146,
+1,0,Wisconsin,12/31/9999,5296,"Associated Bank, National Association",5296,810.0
+1,0,Nebraska,12/31/9999,5452,First National Bank of Omaha,5452,810.0
+1,0,Texas,12/31/9999,5510,Frost  Bank,5510,
+0,1,Delaware,05/18/2025,5649,Discover Bank,5649,223.0
+0,1,Ohio,09/21/2007,5982,Sky Bank,5982,223.0
+0,1,New Hampshire,09/01/2007,6214,Citizens Bank New Hampshire,6214,223.0
+0,1,New Hampshire,10/01/2005,6252,Providian National Bank,6252,223.0
+1,0,Delaware,12/31/9999,6384,"PNC Bank, National Association",6384,810.0
+1,0,Ohio,12/31/9999,6548,U.S. Bank National Association,6548,820.0
+0,1,Ohio,11/06/2009,6557,National City Bank,6557,223.0
+1,0,Ohio,12/31/9999,6560,The Huntington National Bank,6560,810.0
+1,0,Ohio,12/31/9999,6600,First Financial Bank,6600,810.0
+1,0,Ohio,12/31/9999,6653,The Park National Bank,6653,810.0
+1,0,Ohio,12/31/9999,6672,"Fifth Third Bank, National Association",6672,820.0
+1,0,New York,12/31/9999,6976,Dime Commercial Bank,6976,510.0
+1,0,New York,12/31/9999,6989,"Community Bank, National Association",6989,810.0
+1,0,South Dakota,12/31/9999,7213,"Citibank, National Association",7213,820.0
+1,0,New York,12/31/9999,7230,"NBT Bank, National Association",7230,810.0
+1,0,Pennsylvania,12/31/9999,7468,First Commonwealth Bank,7468,810.0
+1,0,Pennsylvania,12/31/9999,7551,"Fulton Bank, National Association",7551,810.0
+0,1,Pennsylvania,08/01/2015,7579,Susquehanna Bank,7579,223.0
+1,0,Pennsylvania,12/31/9999,7888,First National Bank of Pennsylvania,7888,810.0
+1,0,Pennsylvania,12/31/9999,7946,"BNY Mellon, National Association",7946,520.0
+0,1,Pennsylvania,07/22/2006,7948,National City Bank of Pennsylvania,7948,223.0
+1,0,Indiana,12/31/9999,8056,Merchants Bank of Indiana,8056,820.0
+1,0,Missouri,12/31/9999,8273,"UMB Bank, National Association",8273,820.0
+1,0,Tennessee,12/31/9999,8663,FirstBank,8663,470.0
+1,0,Arkansas,12/31/9999,8728,Arvest Bank,8728,820.0
+1,0,New Jersey,12/31/9999,9396,Valley National Bank,9396,
+0,1,Alabama,08/14/2009,9609,Colonial Bank,9609,211.0
+1,0,Massachusetts,12/31/9999,9712,Rockland Trust Company,9712,810.0
+1,0,North Carolina,12/31/9999,9846,Truist Bank,9846,
+1,0,North Carolina,12/31/9999,11063,First-Citizens Bank & Trust Company,11063,811.0
+1,0,Arkansas,12/31/9999,11241,Centennial Bank,11241,810.0
+1,0,Virginia,12/31/9999,11578,Burke & Herbert Bank & Trust Company,11578,810.0
+0,1,Mississippi,02/01/2026,11813,Cadence Bank,11813,223.0
+1,0,New Jersey,12/31/9999,12010,Provident Bank,12010,810.0
+0,1,New York,10/01/2023,12054,Emigrant Bank,12054,221.0
+1,0,Missouri,12/31/9999,12229,First Bank,12229,520.0
+1,0,Alabama,12/31/9999,12368,Regions Bank,12368,
+1,0,Mississippi,12/31/9999,12437,Renasant Bank,12437,470.0
+1,0,Mississippi,12/31/9999,12441,Hancock Whitney Bank,12441,810.0
+1,0,Louisiana,12/31/9999,12614,Origin Bank,12614,810.0
+1,0,Missouri,12/31/9999,12633,The Central Trust Bank,12633,
+1,0,Indiana,12/31/9999,12854,Centier Bank,12854,
+0,1,Minnesota,05/01/2025,12923,"Bremer Bank, National Association",12923,223.0
+0,1,New Jersey,11/01/2015,13074,Hudson City Savings Bank,13074,223.0
+0,1,South Carolina,06/08/2020,13425,South State Bank,13425,223.0
+0,1,Ohio,08/16/2016,13675,"Firstmerit Bank, National Association",13675,223.0
+0,1,Utah,12/31/9999,13718,"Wells Fargo Trust Company, National Association",13718,
+1,0,Texas,12/31/9999,14531,Amarillo National Bank,14531,
+1,0,North Carolina,12/31/9999,15019,First Bank,15019,810.0
+0,1,South Dakota,02/01/2022,15289,Great Western Bank,15289,221.0
+0,1,Illinois,10/17/2008,15407,LaSalle Bank National Association,15407,223.0
+0,1,New York,08/01/2007,15985,North Fork Bank,15985,223.0
+0,1,New York,10/08/2016,16004,"First Niagara Bank, National Association",16004,223.0
+0,1,New York,09/09/2006,16018,Independence Community Bank,16018,223.0
+0,1,New York,12/01/2022,16022,New York Community Bank,16022,224.0
+1,0,New York,12/31/9999,16068,Apple Bank,16068,510.0
+1,0,Illinois,12/31/9999,16450,Busey Bank,16450,810.0
+1,0,Illinois,12/31/9999,16571,BMO Bank National Association,16571,
+1,0,Texas,12/31/9999,16835,Prosperity Bank,16835,810.0
+1,0,South Carolina,12/31/9999,16889,United Community Bank,16889,810.0
+0,1,Rhode Island,09/01/2007,16954,Citizens Bank of Rhode Island,16954,223.0
+1,0,Oregon,12/31/9999,17266,Columbia Bank,17266,810.0
+1,0,California,12/31/9999,17281,City National Bank,17281,
+1,0,Texas,12/31/9999,17491,PlainsCapital Bank,17491,
+1,0,Ohio,12/31/9999,17534,KeyBank National Association,17534,820.0
+1,0,Massachusetts,12/31/9999,17798,Beacon Bank and Trust,17798,810.0
+1,0,Delaware,12/31/9999,17838,"Wilmington Savings Fund Society, FSB",17838,810.0
+1,0,Hawaii,12/31/9999,17985,First Hawaiian Bank,17985,
+1,0,Hawaii,12/31/9999,18053,Bank of Hawaii,18053,
+0,1,Connecticut,08/20/2026,18221,"Webster Bank, National Association",18221,223.0
+1,0,Delaware,12/31/9999,18409,"TD Bank, National Association",18409,
+1,0,California,12/31/9999,18503,Cathay Bank,18503,
+0,1,Louisiana,06/06/2011,18538,Whitney National Bank,18538,223.0
+0,1,Massachusetts,09/01/2007,18562,Citizens Bank of Massachusetts,18562,223.0
+0,1,Delaware,01/01/2012,18708,"Citicorp Trust Bank, fsb",18708,223.0
+0,1,Colorado,06/18/2026,18714,FirstBank,18714,223.0
+0,1,Alabama,10/08/2021,19048,BBVA USA,19048,223.0
+1,0,North Dakota,12/31/9999,19581,Bell Bank,19581,520.0
+1,0,Texas,12/31/9999,19629,International Bank of Commerce,19629,
+0,1,New Jersey,05/16/2024,19953,Lakeland Bank,19953,223.0
+1,0,New York,12/31/9999,19977,Israel Discount Bank of New York,19977,
+0,1,Massachusetts,07/02/2007,20072,Investors Bank & Trust Company,20072,223.0
+1,0,Florida,12/31/9999,20234,City National Bank of Florida,20234,
+1,0,Georgia,12/31/9999,20504,Ameris Bank,20504,
+0,1,California,12/31/2015,20852,California Bank & Trust,20852,223.0
+0,1,Pennsylvania,05/31/2008,21140,"Commerce Bank, National Association",21140,223.0
+1,0,California,12/31/9999,21716,"Citizens Business Bank, National Association",21716,810.0
+1,0,California,12/31/9999,21943,Tri Counties Bank,21943,
+0,1,Massachusetts,07/01/2008,22295,"Mellon Trust of New England, National Association",22295,223.0
+0,1,Michigan,10/17/2008,22488,LaSalle Bank Midwest National  Association,22488,223.0
+0,1,Virginia,12/31/2006,22584,Branch Banking and Trust Company of Virginia,22584,223.0
+0,1,California,05/26/2023,22826,"MUFG Union Bank, National Association",22826,223.0
+1,0,Virginia,12/31/9999,22858,United Bank,22858,810.0
+1,0,Florida,12/31/9999,22953,"Amerant Bank, National Association",22953,
+0,1,South Dakota,07/01/2011,23360,"Citibank (South Dakota), N.A.",23360,223.0
+0,1,California,08/31/2019,23364,"Rabobank, National Association",23364,223.0
+0,1,Massachusetts,09/02/2025,23621,Berkshire Bank,23621,223.0
+0,1,Delaware,05/18/2019,23702,"Chase Bank USA, National Association",23702,223.0
+1,0,California,12/31/9999,24045,Banc of California,24045,810.0
+0,1,Texas,12/31/2015,24107,Amegy Bank National Association,24107,223.0
+0,1,Florida,10/01/2011,24185,"Northern Trust, National Association",24185,223.0
+0,1,California,03/10/2023,24735,Silicon Valley Bank,24735,211.0
+0,1,Massachusetts,07/01/2021,24811,Boston Private Bank & Trust Company,24811,223.0
+1,0,Missouri,12/31/9999,24998,Commerce Bank,24998,810.0
+1,0,California,12/31/9999,25178,"Bank of America California, National Association",25178,
+0,1,California,07/25/2008,25653,Fremont Investment & Loan,25653,240.0
+0,1,Nevada,10/01/2006,26211,"Citibank (Nevada), National Association",26211,223.0
+1,0,Georgia,12/31/9999,26342,"RBC Bank, (Georgia) National Association",26342,
+1,0,California,12/31/9999,26610,Bank of Hope,26610,
+0,1,Nevada,09/21/2007,26665,First Republic Bank,26665,223.0
+0,1,Alabama,11/04/2006,26800,AmSouth Bank,26800,223.0
+0,1,South Carolina,09/30/2010,26849,Carolina First Bank,26849,223.0
+1,0,New York,12/31/9999,26876,Safra National Bank of New York,26876,810.0
+1,0,Utah,12/31/9999,26881,"SoFi Bank, National Association",26881,
+0,1,Nevada,11/01/2009,27076,"Wells Fargo Bank Southwest, National Association",27076,223.0
+1,0,Missouri,12/31/9999,27237,Enterprise Bank & Trust,27237,470.0
+1,0,Utah,12/31/9999,27314,Synchrony Bank,27314,
+0,1,California,06/30/2024,27330,Silvergate Bank,27330,240.0
+0,1,Connecticut,04/02/2022,27334,"People's United Bank, National Association",27334,223.0
+0,1,Utah,07/01/2009,27374,Merrill Lynch Bank USA,27374,223.0
+1,0,Nevada,12/31/9999,27389,Wells Fargo National Bank West,27389,
+1,0,Utah,12/31/9999,27471,American Express National  Bank,27471,
+1,0,Oklahoma,12/31/9999,27476,BancFirst,27476,810.0
+0,1,Delaware,10/01/2026,27499,Comenity Bank,27499,224.0
+0,1,Arizona,10/20/2006,27595,"Bank of America, National Association (USA)",27595,223.0
+1,0,Kansas,12/31/9999,27981,Capitol Federal Savings Bank,27981,
+1,0,Washington,12/31/9999,28088,WaFd Bank,28088,510.0
+0,1,Louisiana,07/02/2020,28100,Iberiabank,28100,223.0
+1,0,Pennsylvania,12/31/9999,28178,Northwest Bank,28178,810.0
+0,1,Virginia,10/01/2006,28251,"CFSB, National Association",28251,223.0
+0,1,South Dakota,06/09/2021,28330,TCF National Bank,28330,223.0
+1,0,New Jersey,12/31/9999,28359,"OceanFirst Bank, National Association",28359,810.0
+1,0,Washington,12/31/9999,28489,Banner Bank,28489,810.0
+0,1,California,12/18/2009,28536,"First Federal Bank of California, a Federal Savings Bank",28536,211.0
+0,1,Illinois,02/09/2008,28671,"MIDAMERICA BANK, FSB",28671,223.0
+1,0,New Jersey,12/31/9999,28834,Columbia Bank,28834,810.0
+0,1,New Jersey,04/07/2022,28892,Investors Bank,28892,223.0
+0,1,Ohio,09/01/2007,28932,"Charter One Bank, National Association",28932,223.0
+1,0,Texas,12/31/9999,29209,NexBank,29209,
+0,1,California,07/11/2008,29730,"IndyMac Bank, F.S.B.",29730,211.0
+0,1,Ohio,12/04/2009,29776,AmTrust Bank,29776,211.0
+0,1,New York,10/02/2017,29805,Astoria Bank,29805,221.0
+1,0,Delaware,12/31/9999,29950,"Santander Bank, N.A.",29950,810.0
+1,0,Ohio,12/31/9999,30012,Third Federal Savings and Loan Association of Cleveland,30012,
+0,1,New York,02/01/2022,30337,Sterling National Bank,30337,223.0
+0,1,Nebraska,12/03/2005,30341,"Commercial Federal Bank, a Federal Savings Bank",30341,223.0
+1,0,Puerto Rico,12/31/9999,30387,FirstBank Puerto Rico,30387,
+0,1,Virginia,01/01/2022,30746,E*TRADE Bank,30746,224.0
+1,0,Montana,12/31/9999,30788,Glacier Bank,30788,810.0
+0,1,Colorado,06/05/2013,30890,Aurora Interim National Bank,30890,240.0
+0,1,California,11/21/2008,30968,"Downey Savings and Loan Association, F.A.",30968,211.0
+0,1,Puerto Rico,04/30/2010,31027,Westernbank Puerto Rico,31027,211.0
+1,0,Puerto Rico,12/31/9999,31469,Oriental Bank,31469,
+1,0,California,12/31/9999,31628,East West Bank,31628,
+0,1,California,03/01/2006,31954,"Western Financial Bank, National Association",31954,223.0
+0,1,Puerto Rico,02/27/2015,32102,Doral Bank,32102,211.0
+0,1,Washington,04/18/2014,32158,Sterling Savings Bank,32158,223.0
+0,1,California,09/01/2025,32172,"Pacific Premier Bank, National Association",32172,223.0
+1,0,Arizona,12/31/9999,32188,USAA Federal Savings Bank,32188,
+1,0,Pennsylvania,12/31/9999,32245,"Dollar Bank, Federal Savings Bank",32245,810.0
+0,1,Florida,05/21/2009,32247,"BankUnited, FSB",32247,211.0
+0,1,Virginia,07/30/2009,32324,"Chevy Chase Bank, F.S.B.",32324,223.0
+0,1,California,11/06/2009,32469,United Commercial Bank,32469,211.0
+1,0,New York,12/31/9999,32541,"Flagstar Bank, National Association",32541,820.0
+1,0,Utah,12/31/9999,32551,"Happen Bank, National Association",32551,510.0
+0,1,Texas,08/21/2009,32618,Guaranty Bank,32618,211.0
+0,1,Nevada,09/25/2008,32633,Washington Mutual Bank,32633,211.0
+1,0,Massachusetts,12/31/9999,32773,Eastern Bank,32773,820.0
+1,0,Utah,12/31/9999,32992,"Morgan Stanley Bank, National Association",32992,820.0
+0,1,Louisiana,03/31/2014,33029,Whitney Bank,33029,223.0
+1,0,New York,12/31/9999,33124,Goldman Sachs Bank USA,33124,
+0,1,Colorado,04/27/2009,33143,"Countrywide Bank, FSB",33143,223.0
+0,1,North Carolina,03/02/2012,33184,RBC Bank (USA),33184,223.0
+1,0,Illinois,12/31/9999,33306,CIBC Bank USA,33306,470.0
+0,1,Delaware,10/01/2014,33318,"FIA Card Services, National Association",33318,223.0
+1,0,Texas,12/31/9999,33497,"Charles Schwab Premier Bank, SSB",33497,
+1,0,Florida,12/31/9999,33555,"SouthState Bank, National Association",33555,810.0
+1,0,New York,12/31/9999,33653,Bank of China,33653,
+1,0,New York,12/31/9999,33681,Bank of Baroda,33681,
+1,0,New York,12/31/9999,33682,State Bank of India,33682,520.0
+0,1,New York,12/31/9999,33684,Allied Irish Banks,33684,
+1,0,New York,12/31/9999,33686,Bank Hapoalim B.M.,33686,
+0,1,New York,12/31/9999,33690,"BANCO BILBAO VIZCAYA, S.A.",33690,
+0,1,New York,12/31/9999,33692,"STANDARD CHARTERED BANK, PLC",33692,
+0,1,Utah,04/21/2016,33778,GE Capital Bank,33778,240.0
+0,1,Washington,03/01/2023,33826,Columbia State Bank,33826,223.0
+0,1,North Carolina,03/20/2010,33869,"Wachovia Bank, National Association",33869,223.0
+0,1,Utah,09/25/2008,33891,Washington Mutual Bank FSB,33891,223.0
+1,0,Florida,12/31/9999,33893,Raymond James Bank,33893,
+1,0,Illinois,12/31/9999,33935,"Wintrust Bank, National Association",33935,
+1,0,Delaware,12/31/9999,33947,"TD Bank USA, National Association",33947,
+0,1,Virginia,10/03/2022,33954,"Capital One Bank (USA), National Association",33954,223.0
+0,1,Texas,11/01/2009,33966,"Wells Fargo Bank South, National Association",33966,223.0
+0,1,New York,02/22/2008,34061,"United States Trust Company , National Association",34061,223.0
+1,0,Delaware,12/31/9999,34069,"Wilmington Trust, National Association",34069,
+0,1,Virginia,07/01/2007,34191,"Capital One, F.S.B.",34191,223.0
+1,0,New York,12/31/9999,34221,"Morgan Stanley Private Bank, National Association",34221,
+0,1,Nevada,06/01/2024,34351,USAA Savings Bank,34351,224.0
+1,0,Texas,12/31/9999,34383,Texas Capital Bank,34383,470.0
+1,0,Pennsylvania,12/31/9999,34444,Customers Bank,34444,520.0
+0,1,New York,11/02/2009,34571,"Merrill Lynch Bank & Trust Co., FSB",34571,223.0
+1,0,Virginia,12/31/9999,34589,Atlantic Union Bank,34589,810.0
+0,1,Illinois,03/30/2021,34617,"State Farm Bank, F.S.B.",34617,240.0
+1,0,Utah,12/31/9999,34697,WEX Bank,34697,
+1,0,Maryland,12/31/9999,34742,EagleBank,34742,520.0
+1,0,Florida,12/31/9999,34775,"EverBank, National Association",34775,810.0
+1,0,New York,12/31/9999,34967,Popular Bank,34967,
+1,0,Puerto Rico,12/31/9999,34968,Banco Popular de Puerto Rico,34968,820.0
+0,1,Pennsylvania,02/26/2009,35054,National Motors Bank FSB,35054,240.0
+0,1,New Jersey,08/30/2013,35055,"Metlife Bank, National Association",35055,240.0
+1,0,Virginia,12/31/9999,35095,TowneBank,35095,810.0
+1,0,Utah,12/31/9999,35141,BMW Bank of North America,35141,520.0
+0,1,Utah,04/01/2018,35328,"American Express Bank,  FSB.",35328,223.0
+0,1,Oregon,04/01/2013,35453,"Bank of America Oregon, National Association",35453,223.0
+0,1,Delaware,11/01/2012,35489,"ING Bank, fsb",35489,223.0
+0,1,California,12/01/2023,35498,"Banc of California, National Association",35498,223.0
+1,0,California,12/31/9999,35546,Axos Bank,35546,
+0,1,Utah,08/03/2015,35575,CIT Bank,35575,223.0
+1,0,Tennessee,12/31/9999,35583,Pinnacle Bank,35583,810.0
+1,0,Wisconsin,12/31/9999,57038,Nicolet National Bank,57038,
+0,1,New York,03/12/2023,57053,Signature Bank,57053,211.0
+1,0,Delaware,12/31/9999,57203,Barclays Bank Delaware,57203,
+0,1,Pennsylvania,01/02/2019,57282,Citizens Bank of Pennsylvania,57282,223.0
+1,0,Missouri,12/31/9999,57311,Stifel Bank and Trust,57311,
+1,0,Missouri,12/31/9999,57358,Stifel Bank,57358,520.0
+1,0,Utah,12/31/9999,57408,"Optum Bank, Inc.",57408,
+0,1,California,10/01/2006,57443,"West, National Association",57443,223.0
+1,0,Texas,12/31/9999,57450,"Charles Schwab Bank, SSB",57450,
+0,1,Utah,11/28/2008,57485,Goldman Sachs Bank USA,57485,223.0
+1,0,Arizona,12/31/9999,57512,Western Alliance Bank,57512,
+0,1,Utah,12/31/2013,57529,Capmark Bank,57529,240.0
+1,0,Nevada,12/31/9999,57542,Toyota Financial Savings Bank,57542,
+1,0,Utah,12/31/9999,57565,"UBS Bank USA, National Association",57565,510.0
+1,0,Utah,12/31/9999,57570,Comenity Capital Bank,57570,810.0
+0,1,Texas,10/20/2025,57665,Veritex Community Bank,57665,223.0
+1,0,Utah,12/31/9999,57803,Ally Bank,57803,
+1,0,Nevada,12/31/9999,57833,Beal Bank USA,57833,
+1,0,Virginia,12/31/9999,57890,"HSBC Bank USA, National Association",57890,520.0
+1,0,New Jersey,12/31/9999,57919,ConnectOne Bank,57919,
+1,0,Rhode Island,12/31/9999,57957,"Citizens Bank, National Association",57957,
+1,0,Alabama,12/31/9999,57993,ServisFirst Bank,57993,
+0,1,Texas,11/01/2019,58006,LegacyTexas Bank,58006,223.0
+0,1,Rhode Island,04/01/2013,58032,"Bank of America, Rhode Island, National Association",58032,223.0
+1,0,Utah,12/31/9999,58177,Sallie Mae Bank,58177,
+1,0,Minnesota,12/31/9999,58303,"Ameriprise Bank, FSB",58303,520.0
+1,0,New Jersey,12/31/9999,58410,Cross River Bank,58410,
+1,0,Pennsylvania,12/31/9999,58457,TriState Capital Bank,58457,
+0,1,Colorado,02/01/2025,58458,HTLF Bank,58458,223.0
+0,1,Texas,07/01/2026,58629,Stellar Bank,58629,223.0
+0,1,California,04/01/2026,58647,First Foundation Bank,58647,223.0
+0,1,Missouri,09/18/2017,58656,Scottrade Bank,58656,223.0
+1,0,North Carolina,12/31/9999,58665,Live Oak Banking Company,58665,
+0,1,California,08/31/2015,58729,"JPMorgan Bank and Trust Company, National Association",58729,223.0
+0,1,California,03/19/2009,58912,"IndyMac Federal Bank, FSB",58912,217.0
+0,1,California,01/04/2022,58978,"CIT Bank, National Association",58978,223.0
+1,0,Florida,12/31/9999,58979,"BankUnited, National Association",58979,
+0,1,Florida,01/01/2019,58991,"Florida Community Bank, National Association",58991,223.0
+0,1,California,05/01/2023,59017,First Republic Bank,59017,211.0
+0,1,North Carolina,11/30/2017,59049,Capital Bank Corporation,59049,221.0
+1,0,Colorado,12/31/9999,59052,NBH Bank,59052,810.0
+1,0,Texas,12/31/9999,59108,Charles Schwab Trust Bank,59108,
+0,1,New Jersey,08/05/2006,91363,Merrill Lynch Bank and Trust Company,91363,223.0
