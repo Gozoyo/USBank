@@ -7,7 +7,7 @@ import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
-from alm import (PARAMS, bucket_returns, check_identity, irrbb_scenarios, ledger_step,  # noqa: E402
+from alm import (cet1_shock_loss, swap_value, PARAMS, bucket_returns, check_identity, irrbb_scenarios, ledger_step,  # noqa: E402
                  price_loss, solve, survival_value)
 
 Y0 = np.array([0.04, 0.042, 0.04, 0.041, 0.055])
@@ -54,15 +54,23 @@ def test_lp_respects_all_constraints():
     inp = toy()
     sol = solve(inp)
     assert sol["ok"] and sol["status"] == "ok", sol
-    x, e, b, k = sol["x"], sol["e"], sol["b"], sol["k"]
+    x, e, b, k, h = sol["x"], sol["e"], sol["b"], sol["k"], sol["h"]
     assert abs(x.sum() - b - 100) < 1e-6                                       # identity
     assert np.all(e <= x + 1e-9)                                               # encumbrance
     assert b + k <= 20 + (1 - PARAMS["repo_haircut"]) @ e + 1e-6               # collateral
     assert (x - e) @ PARAMS["hqla_w"] >= 40 - 1e-6                             # LCR
     for s in range(6):                                                         # survival, all s
-        assert survival_value(x, e, k, inp["scen_dy"][s], 30.0) >= PARAMS["c_min_dep"] * 400 - 1e-6
-    hit = (1 - PARAMS["tax"]) * (price_loss(irrbb_scenarios()) @ x).max()
-    assert hit <= PARAMS["cet1_hit_cap"] * 500 + 1e-6                          # CET1 hit cap
+        assert survival_value(x, e, k, inp["scen_dy"][s], 30.0, h) >= PARAMS["c_min_dep"] * 400 - 1e-6
+    assert cet1_shock_loss(x, h) <= PARAMS["cet1_hit_cap"] * 500 + 1e-6        # CET1 hit (net of hedge)
+    assert h <= PARAMS["swap_max_share"] * (x[3] + x[4]) + 1e-6                # hedge designation
+
+
+def test_swap_hedge_offsets_rate_not_spread():
+    dy = np.array([0, 0.02, 0.02, 0.02, 0.02])
+    assert swap_value(dy) > 0                                                  # payer gains when rates rise
+    x = np.array([0, 0, 0, 10.0, 10.0])
+    assert cet1_shock_loss(x, 10.0) < cet1_shock_loss(x, 0.0)                  # hedge lowers the hit
+    assert cet1_shock_loss(np.array([0, 0, 0, 0, 10.0]), 10.0) > 0             # spread shock stays
 
 
 def test_infeasible_is_reported_not_hidden():

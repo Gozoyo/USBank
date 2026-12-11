@@ -55,6 +55,13 @@ PARAMS = {
     "dep_tau": 0.05,             # deposit stress = conditional 5% quantile of F2
     "cet1_hit_cap": 0.0050,      # after-tax AOCI loss, worst IRRBB shock, <= 50bp of RWA
     "max_trade": 0.25,           # max share of securities bought per quarter (operational)
+    "swap_max_share": 0.5,       # pay-fixed 5y swap notional <= share x (5y notes + MBS); 0 = off
+    "res_floor_dep": 0.0,        # operating cash floor: reserves >= share x deposits. Proposal after
+                                 # the strict OOS (H2 failed): 0.036 = 95th pct of USB's quarterly
+                                 # net funding outflow / deposits, 2005-2014. Off in the frozen test.
+    "swap_spread": 0.0,          # 5y swap rate - 5y Treasury yield
+    "mbs_spread_shock": 0.0054,  # MBS-Treasury spread widening added to every stress scenario:
+                                 # 95th pct of quarterly changes 2002-2014 (before any test window)
     "pen_hard": 1e3,             # penalty per $ of regulatory / survival shortfall
     "pen_soft": 1e1,             # penalty per $ of internal-limit breach
 }
@@ -88,23 +95,38 @@ def bucket_returns(y0: np.ndarray, dy: np.ndarray, res_rate: float) -> np.ndarra
     return carry(y0, res_rate) - price_loss(dy)[0]
 
 
-def cet1_shock_loss(x: np.ndarray) -> float:
-    """After-tax value loss of the holdings under the worst BCBS IRRBB shock."""
-    return float((1 - PARAMS["tax"]) * (price_loss(irrbb_scenarios()) @ x).max())
+def swap_value(dy: np.ndarray) -> float:
+    """Value change per $ notional of a pay-fixed 5y swap (= loss of a 5y note), dy 5-vector."""
+    return float(price_loss(np.r_[0, 0, 0, dy[3], 0])[0, 3])
+
+
+def stressed(dy: np.ndarray) -> np.ndarray:
+    """A stress scenario's yield changes plus the MBS spread widening (basis risk): a pay-fixed
+    swap hedges the Treasury rate, not the MBS-Treasury spread."""
+    dy = np.array(dy, float, ndmin=2)
+    dy[:, 4] += PARAMS["mbs_spread_shock"]
+    return dy
+
+
+def cet1_shock_loss(x: np.ndarray, h: float = 0.0) -> float:
+    """After-tax value loss of holdings (net of a pay-fixed swap) under the worst IRRBB shock."""
+    return float((1 - PARAMS["tax"]) * max(float(price_loss(stressed(dy))[0] @ x) - swap_value(dy) * h
+                                           for dy in irrbb_scenarios()))
 
 
 def survival_coeffs(dy_s: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """Per-$ liquidity value of unencumbered holdings, and margin call per $ pledged, in s."""
-    lp = np.maximum(price_loss(dy_s)[0], 0.0)
+    lp = np.maximum(price_loss(stressed(dy_s))[0], 0.0)
     v = 1.0 - lp - PARAMS["sale_haircut"]
     margin = (1 - PARAMS["repo_haircut"]) * lp
     return v, margin
 
 
-def survival_value(x, e, k, dy_s, demand) -> float:
-    """C(x, s) - D(s): liquidity left after the 90-day stress s. e has 5 entries (e[0] = 0)."""
+def survival_value(x, e, k, dy_s, demand, h: float = 0.0) -> float:
+    """C(x, s) - D(s): liquidity left after the 90-day stress s. e has 5 entries (e[0] = 0).
+    A pay-fixed swap h adds variation-margin outflows when rates fall (gains are not counted)."""
     v, margin = survival_coeffs(dy_s)
-    return float((x - e) @ v - e @ margin + k - demand)
+    return float((x - e) @ v - e @ margin + k + min(swap_value(dy_s), 0.0) * h - demand)
 
 
 def solve(inp: dict) -> dict:
@@ -113,9 +135,9 @@ def solve(inp: dict) -> dict:
     P = PARAMS
     S = len(inp["scen_dy"])
     nb, ns = 5, 4
-    I = {"x": 0, "buy": 5, "sell": 9, "e": 13, "b": 17, "k": 18, "s_lcr": 19, "s_trade": 20,
-         "s_cet1": 21, "s_surv": 22}
-    nv = 22 + S
+    I = {"x": 0, "buy": 5, "sell": 9, "e": 13, "b": 17, "k": 18, "h": 19, "s_lcr": 20,
+         "s_trade": 21, "s_cet1": 22, "s_surv": 23}
+    nv = 23 + S
     r_exp = bucket_returns(inp["y0"], inp["exp_dy"], inp["res_rate"])
     c = np.zeros(nv)
     c[:nb] = -r_exp
@@ -123,6 +145,8 @@ def solve(inp: dict) -> dict:
     c[I["sell"]:I["sell"] + ns] = P["tc"][SEC]
     c[I["b"]] = (inp["ff"] + P["borrow_spread"]) * 0.25
     c[I["k"]] = P["commit_fee"] * 0.25
+    swap_rate = inp["y0"][3] + P["swap_spread"]
+    c[I["h"]] = -((inp["ff"] - swap_rate) * 0.25 + swap_value(inp["exp_dy"]))   # payer return
     c[I["s_lcr"]] = P["pen_hard"]
     c[I["s_surv"]:] = P["pen_hard"]
     c[I["s_trade"]] = c[I["s_cet1"]] = P["pen_soft"]
@@ -151,16 +175,34 @@ def solve(inp: dict) -> dict:
         r = row(); r[:nb] = -v
         r[I["e"]:I["e"] + ns] = v[SEC] + margin[SEC]
         r[I["k"]] = -1
+        r[I["h"]] = -min(swap_value(inp["scen_dy"][s]), 0.0)                   # margin outflow
         r[I["s_surv"] + s] = -1
         Aub.append(r); bub.append(-(inp["scen_demand"][s] + c_min))
     r = row(); r[I["buy"]:I["buy"] + ns] = 1; r[I["s_trade"]] = -1     # turnover
     Aub.append(r); bub.append(P["max_trade"] * max(inp["x_prev"][SEC].sum(), 1.0))
-    for lrow in price_loss(irrbb_scenarios()):                       # AOCI / CET1 hit
-        r = row(); r[:nb] = (1 - P["tax"]) * lrow; r[I["s_cet1"]] = -1
+    for lrow, dyj in zip(price_loss(stressed(irrbb_scenarios())), irrbb_scenarios()):  # CET1 hit
+        r = row(); r[:nb] = (1 - P["tax"]) * lrow; r[I["h"]] = -(1 - P["tax"]) * swap_value(dyj)
+        r[I["s_cet1"]] = -1
         Aub.append(r); bub.append(P["cet1_hit_cap"] * inp["rwa"])
+    r = row(); r[I["h"]] = 1; r[3] = -P["swap_max_share"]; r[4] = -P["swap_max_share"]   # hedge
+    Aub.append(r); bub.append(0.0)                                       # only designated items
 
-    res = linprog(c, A_ub=np.array(Aub), b_ub=np.array(bub), A_eq=np.array(Aeq),
-                  b_eq=np.array(beq), bounds=[(0, None)] * nv, method="highs")
+    # Lexicographic phases, so that regulatory and survival constraints are HARD in the
+    # mathematical sense: phase 1 has every slack fixed at 0. Only if that LP is infeasible
+    # may internal limits (turnover, CET1 hit) be exceeded (phase 2, flagged); only if that is
+    # also infeasible is the minimum regulatory/survival shortfall computed (phase 3, flagged).
+    A_ub, b_ub, A_eq, b_eq = np.array(Aub), np.array(bub), np.array(Aeq), np.array(beq)
+    hard_ix = [I["s_lcr"]] + list(range(I["s_surv"], nv))
+    soft_ix = [I["s_trade"], I["s_cet1"]]
+    phase, res = 0, None
+    for phase, free in [(1, []), (2, soft_ix), (3, soft_ix + hard_ix)]:
+        bounds = [(0, None) if (i < 20 or i in free) else (0, 0) for i in range(nv)]
+        bounds[0] = (P["res_floor_dep"] * inp["dep"], None)
+        res = linprog(c, A_ub=A_ub, b_ub=b_ub, A_eq=A_eq, b_eq=b_eq, bounds=bounds, method="highs")
+        if res.status == 0:
+            break
+        if res.status != 2:          # 2 = infeasible; anything else is a solver failure
+            return {"ok": False, "msg": res.message}
     if res.status != 0:
         return {"ok": False, "msg": res.message}
     z = res.x
@@ -168,12 +210,10 @@ def solve(inp: dict) -> dict:
     buy, sell = z[I["buy"]:I["buy"] + ns], z[I["sell"]:I["sell"] + ns]
     sl = {"lcr": z[I["s_lcr"]], "survival": z[I["s_surv"]:].max() if S else 0.0,
           "trade": z[I["s_trade"]], "cet1": z[I["s_cet1"]]}
-    hard = sl["lcr"] > 1e-6 or sl["survival"] > 1e-6
-    soft = sl["trade"] > 1e-6 or sl["cet1"] > 1e-6
-    status = "HARD_BREACH" if hard else ("soft_breach" if soft else "ok")
-    return {"ok": True, "x": z[:nb], "e": e, "b": z[I["b"]], "k": z[I["k"]], "buy": buy,
+    status = {1: "ok", 2: "limit_exceeded", 3: "HARD_BREACH"}[phase]
+    return {"ok": True, "x": z[:nb], "e": e, "b": z[I["b"]], "k": z[I["k"]], "h": z[I["h"]], "buy": buy,
             "sell": sell, "tc": float(P["tc"][SEC] @ (buy + sell)), "exp_ret": float(r_exp @ z[:nb]),
-            "slack": sl, "status": status}
+            "slack": sl, "status": status, "phase": phase}
 
 
 def check_identity(pool: float, htm: float, loans: float, oa: float, dep: float, borrow: float,
@@ -187,7 +227,7 @@ def check_identity(pool: float, htm: float, loans: float, oa: float, dep: float,
 
 def ledger_step(x: np.ndarray, aoci: np.ndarray, b: float, k: float, sell_frac: np.ndarray,
                 tc: float, y0: np.ndarray, dy: np.ndarray, res_rate: float, ff: float,
-                d_nf: float, d_rest: float) -> dict:
+                d_nf: float, d_rest: float, h: float = 0.0) -> dict:
     """C1: roll one strategy through a quarter with explicit flows.
 
     x are post-trade holdings (market value). sell_frac = share of each pre-trade position sold
@@ -199,18 +239,22 @@ def ledger_step(x: np.ndarray, aoci: np.ndarray, b: float, k: float, sell_frac: 
     mv = -price_loss(dy)[0] * x                      # market value change (non-cash, AOCI)
     funding = (ff + P["borrow_spread"]) * 0.25 * b
     fee = P["commit_fee"] * 0.25 * k
+    swap_cpn = (ff - (y0[3] + P["swap_spread"])) * 0.25 * h     # net swap interest (cash)
+    swap_mv = swap_value(dy) * h                                  # cleared: variation margin in cash
     realised = float(sell_frac @ aoci)
     aoci_next = aoci * (1 - sell_frac) + mv
-    pnl = float(cpn.sum() + mv.sum()) - funding - fee - tc     # economic (total) return
-    nii = float(cpn.sum()) - funding - fee
+    aoci_next[0] = aoci_next[0] + swap_mv      # hedge gain/loss offsets AFS AOCI (slot 0 = hedge)
+    pnl = float(cpn.sum() + mv.sum()) + swap_cpn + swap_mv - funding - fee - tc
+    nii = float(cpn.sum()) + swap_cpn - funding - fee
     tax = P["tax"] * pnl
     flows = {"coupons_interest": float(cpn.sum()), "funding_cost": -funding, "fee": -fee,
-             "trading_cost": -tc, "tax": -tax, "exogenous_net_funding": d_nf,
+             "trading_cost": -tc, "tax": -tax, "swap_interest": swap_cpn, "swap_margin": swap_mv,
+             "exogenous_net_funding": d_nf,
              "other_equity_cash": d_rest}
     x_next = x + mv
     x_next[0] = x[0] + sum(flows.values())
     return {"x": x_next, "aoci": aoci_next, "pnl": pnl, "nii": nii, "realised": realised,
-            "d_aoci": float(mv.sum()), "flows": flows}
+            "d_aoci": float(mv.sum()) + swap_mv, "flows": flows}
 
 
 def lcr(x: np.ndarray, e: np.ndarray, hqla_ex: float, nco: float) -> float:

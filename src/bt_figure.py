@@ -10,11 +10,11 @@ import matplotlib.pyplot as plt
 import pandas as pd
 
 RES = Path(__file__).resolve().parents[1] / "results"
-COL = {"M0": "#444444", "M1": "#9e9ac8", "VAR-LIN": "#d62728", "XGB-LIN": "#fd8d3c",
-       "VAR-XGB": "#6baed6", "XGB-XGB": "#3182bd", "VAR-LIN-0": "#e7969c", "FWD-LIN": "#31a354"}
-LAB = {"M0": "M0 USB actual", "M1": "M1 static", "VAR-LIN": "VAR-LIN (main)", "XGB-LIN": "XGB-LIN",
-       "VAR-XGB": "VAR-XGB", "XGB-XGB": "XGB-XGB", "VAR-LIN-0": "VAR-LIN-0 (no F1->F2 link)",
-       "FWD-LIN": "FWD-LIN (forward curve)"}
+COL = {"M0": "#444444", "M1": "#9e9ac8", "VAR-XGB": "#d62728", "XGB-XGB": "#fd8d3c",
+       "VAR-LIN": "#6baed6", "XGB-LIN": "#3182bd", "VAR-XGB-0": "#e7969c", "FWD-XGB": "#31a354"}
+LAB = {"M0": "M0 USB actual", "M1": "M1 static", "VAR-XGB": "VAR-XGB (main)", "XGB-XGB": "XGB-XGB",
+       "VAR-LIN": "VAR-LIN", "XGB-LIN": "XGB-LIN", "VAR-XGB-0": "VAR-XGB-0 (no F1->F2 link)",
+       "FWD-XGB": "FWD-XGB (forward curve)"}
 
 
 def draw(dev, hold, name, title):

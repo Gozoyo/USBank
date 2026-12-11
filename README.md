@@ -5,11 +5,12 @@ MATH 583 期末项目的扩展：研究对象是 U.S. Bancorp（USB），从原�
 | 模块 | 内容 | 状态 |
 |---|---|---|
 | Model 1 · F1 利率曲线 | Nelson–Siegel 因子；**VAR 对比 XGBoost**，RW 和远期曲线作为基准；输出中心预测和误差扇形 | v3 |
-| Model 2 · F2 流动性需求 | **以利率情景为条件**的存款分位数（线性 / XGB），向大银行借数据，考虑发布延迟 | v3 |
-| Model 3 · C1 资产负债表 | 显式现金流记账，A = L + E 每季度断言；NII、AOCI、CET1（含 / 不含 AOCI） | v3 |
-| Model 4 · C2 优化 | max 经济回报，s.t. 对所有情景 s 满足 C(x,s) ≥ C_min、LCR、抵押品、交易规模、CET1 冲击上限；5 档资产（含 MBS）；违规单独报告 | v3 |
+| Model 2 · F2 流动性需求 | **以利率情景为条件**的存款分位数（主模型为 XGB，线性方程用于解释），向大银行借数据，考虑发布延迟；1985–2025 年 H.8 长历史检验了存款渠道 | v4 |
+| Model 3 · C1 资产负债表 | 显式现金流记账，A = L + E 每季度断言；NII、AOCI、CET1（含 / 不含 AOCI）；互换的利息与保证金现金流 | v4 |
+| Model 4 · C2 优化 | max 经济回报，s.t. 对所有情景 s 满足 C(x,s) ≥ C_min、LCR（**硬约束，三阶段字典序 LP**）、抵押品、交易规模、CET1 冲击上限；5 档资产加 pay-fixed 互换（含 MBS 基差冲击） | v4 |
 
-- **系统 v3 报告（最新）**：[docs/system_v3_report.md](docs/system_v3_report.md)
+- **系统 v4 报告（最新）**：[docs/system_v4_report.md](docs/system_v4_report.md)：硬约束、利率→存款长历史、互换、**预注册的严格样本外检验**（[docs/oos_preregistration.md](docs/oos_preregistration.md)）、与 USB 真实报表的对比
+- 系统 v3 报告：[docs/system_v3_report.md](docs/system_v3_report.md)
 - 系统 v2 报告（F1 文献调研、F2 精简）：[docs/system_v2_report.md](docs/system_v2_report.md)
 - 系统 v1 报告：[docs/system_v1_report.md](docs/system_v1_report.md)
 - 设计文档：[docs/design.md](docs/design.md) · F2 实验报告：[docs/f2_experiment_report.md](docs/f2_experiment_report.md) · 文献：[docs/literature.md](docs/literature.md)
@@ -33,8 +34,13 @@ python src/backtest.py dev          # C1+C2 策略回测，2022Q3–2025Q3
 python src/backtest.py holdout      # 2025Q4–2026Q2，只运行一次
 python src/backtest.py dev loan_lendable=0.1 c_min_dep=0.05   # 抵押品稀缺（敏感性分析）
 python src/backtest.py holdout loan_lendable=0.1 c_min_dep=0.05
-python src/bt_robustness.py         # 按季度 block bootstrap（基准 + 抵押品稀缺）
+python src/bt_robustness.py dev     # 按季度 block bootstrap（基准、不用互换、抵押品稀缺）
 python src/bt_figure.py
+python src/rq2_macro.py             # v4：1985–2025 利率→存款（H.8）
+python src/f2_variants.py           # v4：F2 模型筛选（只用开发样本）
+python src/backtest.py oos          # v4：预注册的严格 OOS，2015Q1–2022Q2（已运行一次）
+python src/bt_robustness.py oos
+python src/compare_usb.py           # v4：USB 真实报表 vs 模型
 python tests/test_alm.py
 ```
 

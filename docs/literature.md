@@ -35,3 +35,12 @@
 - **Diebold & Li (2006)**, *Journal of Econometrics* 130：动态 NS 模型，每个因子各自做 AR(1)。→ F1 的 AR 模型（未在本轮检索中核对全文）。
 - **美联储 SEP 点阵图中位数**（FRED `FEDTARMD`）：只有年末值，每年更新 4 次；要避免前视偏差需要使用 ALFRED 的历史版本，因此本版未采用。 https://fred.stlouisfed.org/data/FEDTARMD
 - 业界 ALM：基准曲线用市场隐含的远期曲线，再叠加冲击或渐进式变动（例如 Oracle OFSAA 文档中的“基准情景 + 冲击”结构；USB 10-K Exhibit 13 Table 20）。 https://docs.oracle.com/en/industries/financial-services/ofs-analytical-applications/analytical-applications-infrastructure/812/cferg/standardized-approach-shocks.html
+
+## F. 存款渠道、银行脆弱性、对冲与流动性压力测试（2026-12-11，v4 补充）
+
+- **Drechsler, Savov & Schnabl (2017), "The Deposits Channel of Monetary Policy"**, *QJE* 132(4), 1819–1876。政策利率上升会拉大存款利差，存款流出；活期和储蓄存款反应最强，在集中度高的市场更强。→ RQ2 的理论基础；`rq2_macro.py` 用 H.8 数据检验了这一点。 https://www.nber.org/papers/w22152
+- **Jiang, Matvos, Piskorski & Seru (2023), "Monetary Tightening and U.S. Bank Fragility in 2023"**, NBER w31048（后发表于 *JFE* 2024）。加息使银行资产按市值损失约 2.2 万亿美元，且大多没有对冲；未保险存款 / 资产的比例决定了挤兑风险。→ F2 的未保险存款交互项；C2 的 AOCI/CET1 约束。 https://www.nber.org/papers/w31048
+- **McPhail, Schnabl & Tuckman, "Do Banks Hedge Using Interest Rate Swaps?"** NBER w31166。互换头寸对银行整体利率风险的对冲作用很小，银行主要依靠存款特许权。→ C2 的互换设上限，并加入基差冲击。 https://www.nber.org/papers/w31166
+- **12 CFR 252.35（Regulation YY）**：流动性压力测试必须覆盖隔夜、30 天、90 天和 1 年；缓冲按 30 天净压力现金流需求计算。→ 90 天存活约束加 30 天 LCR。 https://www.ecfr.gov/current/title-12/chapter-II/subchapter-A/part-252/subpart-D
+- **Kusy & Ziemba (1986), "A Bank Asset and Liability Management Model"**, *Operations Research* 34(3), 356–376。银行 ALM 的多期随机线性规划。→ C2 是它的单期滚动、情景约束版本。 https://ideas.repec.org/a/inm/oropre/v34y1986i3p356-376.html
+- **FDIC Supervisory Insights, "Developing Key Assumptions for Analyzing Interest Rate Risk"**：非到期存款的 beta 与衰减率是最难也最关键的假设。 https://fdic.gov/bank-examinations/developing-key-assumptions-analysis-interest-rate-risk

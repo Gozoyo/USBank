@@ -40,18 +40,20 @@ from scipy.interpolate import RegularGridInterpolator
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from alm import (BUCKETS, IRRBB_NAMES, PARAMS, check_identity, irrbb_scenarios,  # noqa: E402
-                 ledger_step, lcr, price_loss, solve, survival_value)
+                 cet1_shock_loss, ledger_step, lcr, price_loss, solve, survival_value, swap_value)
 from f1_rates import fit_factors, load_curve, ns_curve  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 RAW, RES = ROOT / "data" / "raw", ROOT / "results"
 USB = 6548
 TAU_M = np.array([3, 24, 60, 84])           # bucket maturities in months (bill, 2y, 5y, MBS)
-PERIODS = {"dev": ("2022Q3", "2025Q3"), "holdout": ("2025Q4", "2026Q2")}
+PERIODS = {"dev": ("2022Q3", "2025Q3"), "holdout": ("2025Q4", "2026Q2"),
+           "oos": ("2015Q1", "2022Q2")}   # strict OOS of the decision layer (pre-registered)
 STRATS = {  # name: (F1 centre model, F1 error model, F2 model, rate-linked deposit stress)
-    "VAR-LIN": ("VAR", "VAR", "LIN", True), "XGB-LIN": ("XGB", "XGB", "LIN", True),
-    "VAR-XGB": ("VAR", "VAR", "XGB", True), "XGB-XGB": ("XGB", "XGB", "XGB", True),
-    "VAR-LIN-0": ("VAR", "VAR", "LIN", False), "FWD-LIN": ("FWD", "RW", "LIN", True),
+    "VAR-XGB": ("VAR", "VAR", "XGB", True),      # MAIN (dev selection: F1 VAR > XGB; F2 XGB > LIN)
+    "XGB-XGB": ("XGB", "XGB", "XGB", True), "VAR-LIN": ("VAR", "VAR", "LIN", True),
+    "XGB-LIN": ("XGB", "XGB", "LIN", True), "VAR-XGB-0": ("VAR", "VAR", "XGB", False),
+    "FWD-XGB": ("FWD", "RW", "XGB", True),
 }
 ORDER = ["M0", "M1"] + list(STRATS)
 
@@ -112,21 +114,28 @@ def lcr_rows() -> pd.DataFrame:
     out["nondep_rate"] = nondep / base
     out["dep_runoff_rate"] = (d["row_5_weighted"] + d["row_10_weighted"] + d["row_11_weighted"]) / 1e3 / base
     full = pd.period_range("2022Q3", out["qtr"].max(), freq="Q").astype(str)
-    return out.set_index("qtr").reindex(full).interpolate()
+    out = out.set_index("qtr").reindex(full).interpolate()
+    # Before 2022Q3 the rows are not in our data: the earliest disclosure's RATES (per $ of
+    # deposits) are held constant (frozen proxy, flagged lag_ok=False in the log).
+    early = pd.period_range("2005Q1", "2022Q2", freq="Q").astype(str)
+    pre = pd.DataFrame([out.iloc[0].values] * len(early), index=early, columns=out.columns)
+    return pd.concat([pre, out])
 
 
 def calibration(t: str, bs: pd.DataFrame, L: pd.DataFrame) -> dict:
     """LCR inputs for a decision at t, from the disclosure of t-1 (publication lag)."""
     tl = qnext(t, -1)
-    lag_ok = tl in L.index
-    if not lag_ok:
+    lag_ok = qnext(t, -1) >= "2022Q3"            # an actual (lagged) disclosure exists
+    if tl not in bs.index or tl not in L.index:
         tl = t
     r, b_l, b_t = L.loc[tl], bs.loc[tl], bs.loc[t]
     x_l, e_l = m0_holdings(b_l)
     pool_hqla = float((x_l - e_l) @ PARAMS["hqla_w"])
     hqla_ex_l = r["hqla_rate"] * b_l["dep"] - pool_hqla        # HQLA outside the pool (HTM etc.)
     return {"nco": r["nco_rate"] * b_t["dep"], "nondep": r["nondep_rate"] * b_t["dep"],
-            "hqla_ex": max(0.0, hqla_ex_l / b_l["htm"] * b_t["htm"]), "lag_ok": lag_ok,
+            # HQLA outside the pool scales with HTM; USB had no HTM 2019Q4-2021Q3 (reclassified)
+            "hqla_ex": max(0.0, hqla_ex_l / b_l["htm"] * b_t["htm"]) if b_l["htm"] > 1e-6 else 0.0,
+            "lag_ok": lag_ok,
             "calib_qtr": tl}
 
 
@@ -146,7 +155,8 @@ def market() -> pd.DataFrame:
     m["ymbs"] = fred_q("MORTGAGE30US") / 100 + PARAMS["mbs_spread"]
     m = m.join(Fq)
     m["ff"] = fred_q("DFF") / 100          # quarter-end effective fed funds (daily series)
-    m["res_rate"] = (fred_q("IORB") / 100).reindex(m.index).fillna(m["ff"])
+    ior = pd.concat([fred_q("IOER"), fred_q("IORB")]).groupby(level=0).last()   # IOER until 2021Q2
+    m["res_rate"] = (ior / 100).reindex(m.index).fillna(m["ff"])
     m.index = m.index.astype(str)
     return m
 
@@ -209,16 +219,15 @@ def scenario_set(t: str, f0: np.ndarray, f1: pd.DataFrame, f1m: str, errm: str, 
             "key": key}
 
 
-def common_stress(x, e, k, t, grid, dep, nondep) -> float:
-    """Model-independent yardstick for every strategy: the six IRRBB shocks with the linear,
-    rate-linked deposit stress. Returns the worst survival margin net of C_min ($bn)."""
-    irr, key = irrbb_scenarios(), irrbb_scenarios(np.array([0.25, 10.0])) * 100
-    tq = qnext(t)
-    worst = np.inf
-    for s in range(6):
-        d = max(0.0, -grid.q("LIN", tq, key[s][0], key[s][1], PARAMS["dep_tau"]) / 100) * dep + nondep
-        worst = min(worst, survival_value(x, e, k, irr[s], d) - PARAMS["c_min_dep"] * dep)
-    return worst
+HIST_WORST_DEP = 4.08   # USB's worst quarterly deposit outflow in the data (2022Q4), %
+
+
+def common_stress(x, e, k, h, dep, nondep) -> float:
+    """Model-independent yardstick, identical for every strategy: the six IRRBB shocks, each with
+    USB's worst historical quarterly deposit outflow plus the LCR non-deposit outflows.
+    Returns the worst 90-day survival margin net of C_min ($bn)."""
+    d = HIST_WORST_DEP / 100 * dep + nondep
+    return min(survival_value(x, e, k, dy, d, h) for dy in irrbb_scenarios()) - PARAMS["c_min_dep"] * dep
 
 
 # ---------------------------------------------------------------- run
@@ -231,9 +240,9 @@ def run(mode: str, tag: str = "") -> None:
     # Same risk budget as the bank: unless set explicitly, the CET1 hit cap equals USB's own
     # worst-IRRBB after-tax AOCI exposure at the first decision date.
     if PARAMS.get("cet1_hit_cap_explicit", 0) == 0:
-        PARAMS["cet1_hit_cap"] = cet1_hit(x0, bs.loc[first, "rwa"])
+        PARAMS["cet1_hit_cap"] = cet1_shock_loss(x0) / bs.loc[first, "rwa"]
     st = {m: {"x": x0.copy(), "e": e0.copy(), "aoci": np.zeros(5), "b": bs.loc[first, "borrow"],
-              "k": 0.0, "eq": bs.loc[first, "equity"], "earn_gap": 0.0} for m in ORDER}
+              "k": 0.0, "h": 0.0, "eq": bs.loc[first, "equity"], "earn_gap": 0.0} for m in ORDER}
     static = None
     log = []
 
@@ -260,18 +269,19 @@ def run(mode: str, tag: str = "") -> None:
             if m == "M0" or (m == "M1" and static is not None):
                 if m == "M0":
                     x, e = m0_holdings(b_t)
-                    b, k = b_t["borrow"], 0.0
+                    b, k, h = b_t["borrow"], 0.0, 0.0
                 else:
                     info["status"] = "held"
                     b = static["b_ratio"] * b_t["assets"]
                     x = static["w"] * (b_t["nf"] + s["eq"] + b)
                     e = static["e_ratio"] * x
                     k = static["k_ratio"] * b_t["assets"]
+                    h = static["h_ratio"] * b_t["assets"]
                 trade = x[1:] - x_prev[1:]
                 tc = float(PARAMS["tc"][1:] @ np.abs(trade))
                 sell = np.maximum(-trade, 0)
             else:
-                f1m, errm, f2m, link = STRATS["VAR-LIN" if m == "M1" else m]
+                f1m, errm, f2m, link = STRATS["VAR-XGB" if m == "M1" else m]
                 sc = scenario_set(t, f0, f1, f1m, errm, f2m, link, grid, b_t["dep"], cal["nondep"])
                 inp = dict(base, pool_fixed=b_t["nf"] + s["eq"], x_prev=x_prev,
                            exp_dy=sc["exp_dy"], scen_dy=sc["scen_dy"], scen_demand=sc["demand"])
@@ -279,12 +289,13 @@ def run(mode: str, tag: str = "") -> None:
                 if not sol["ok"]:
                     raise RuntimeError(f"{m} {t}: {sol['msg']}")
                 x, e, b, k, tc, sell = sol["x"], sol["e"], sol["b"], sol["k"], sol["tc"], sol["sell"]
+                h = sol["h"]
                 info["status"] = sol["status"]
                 info.update({f"slack_{kk}": v for kk, v in sol["slack"].items()})
                 if m == "M1":
                     static = {"w": x / x.sum(), "b_ratio": b / b_t["assets"],
                               "e_ratio": np.divide(e, x, out=np.zeros(5), where=x > 1e-9),
-                              "k_ratio": k / b_t["assets"]}
+                              "k_ratio": k / b_t["assets"], "h_ratio": h / b_t["assets"]}
             sell_frac = np.r_[0.0, np.clip(np.divide(sell, x_prev[1:], out=np.zeros(4),
                                                      where=x_prev[1:] > 1e-9), 0, 1)]
             check_identity(x.sum(), b_t["htm"], b_t["loans"], b_t["oa"], b_t["dep"], b, b_t["ol"],
@@ -292,17 +303,18 @@ def run(mode: str, tag: str = "") -> None:
             # Liquidity at the decision date (common yardsticks, same for every strategy).
             info.update({
                 "lcr": lcr(x, e, cal["hqla_ex"], cal["nco"]),
-                "survival_margin": common_stress(x, e, k, t, grid, b_t["dep"], cal["nondep"]),
+                "survival_margin": common_stress(x, e, k, h, b_t["dep"], cal["nondep"]),
+                "swap_notional": h,
                 "pool": x.sum(), **{f"x_{n}": v for n, v in zip(BUCKETS, x)},
                 "encumbered": e.sum(), "borrow": b, "contingent": k,
                 "collateral_room": b_t["lendable"] + float((1 - PARAMS["repo_haircut"]) @ e) - b - k,
                 "dur_pool": float(PARAMS["dur"] @ x) / x.sum(),
-                "cet1_hit_irrbb_bp": 1e4 * float((1 - PARAMS["tax"]) *
-                                                 (price_loss(irrbb_scenarios()) @ x).max()) / b_t["rwa"]})
+                "cet1_hit_irrbb_bp": 1e4 * cet1_shock_loss(x, h) / b_t["rwa"]})
             if sc is not None:
                 info["min_dep_q05"] = float(sc["g_q"].min())
                 info["max_demand"] = float(sc["demand"].max())
-            results[m] = {"x": x, "e": e, "b": b, "k": k, "tc": tc, "sell_frac": sell_frac, "info": info}
+            results[m] = {"x": x, "e": e, "b": b, "k": k, "h": h, "tc": tc, "sell_frac": sell_frac,
+                          "info": info}
 
         # Realise the quarter: M0 first (it defines the bank's other equity changes).
         r0 = results["M0"]
@@ -313,7 +325,7 @@ def run(mode: str, tag: str = "") -> None:
         for m in ORDER:
             r, s = results[m], st[m]
             led = ledger_step(r["x"], s["aoci"], r["b"], r["k"], r["sell_frac"], r["tc"], y0, dy_real,
-                              m_t["res_rate"], m_t["ff"], d_nf, d_rest)
+                              m_t["res_rate"], m_t["ff"], d_nf, d_rest, r["h"])
             eq_next = s["eq"] + d_rest + (1 - PARAMS["tax"]) * led["pnl"]
             gap = led["x"].sum() - r["b"] - (b_1["nf"] + eq_next)           # stock-flow check
             assert abs(gap) < 1e-6, f"{m} {t}: ledger gap {gap}"
@@ -348,15 +360,16 @@ def summarise(df: pd.DataFrame, mode: str) -> None:
             "strategy": m, "quarters": len(g), "cum_pnl_bn": g["pnl"].sum(),
             "cum_nii_bn": g["nii"].sum(), "pnl_vol_bn": g["pnl"].std(), "worst_q_pnl_bn": g["pnl"].min(),
             "min_lcr": g["lcr"].min(), "min_survival_margin_bn": g["survival_margin"].min(),
+            "min_reserves_end_bn": g["reserves_end"].min(),
             "min_cet1_ex_aoci_pct": g["cet1_ex_aoci_pct"].min(),
             "min_cet1_incl_aoci_pct": g["cet1_incl_aoci_pct"].min(),
             "max_cet1_hit_bp": g["cet1_hit_irrbb_bp"].max(),
             "avg_mbs_bn": g["x_mbs"].mean(), "avg_dur": g["dur_pool"].mean(),
             "avg_borrow_bn": g["borrow"].mean(), "avg_contingent_bn": g["contingent"].mean(),
-            "avg_encumbered_bn": g["encumbered"].mean(),
+            "avg_encumbered_bn": g["encumbered"].mean(), "avg_swap_bn": g["swap_notional"].mean(),
             "hard_breach_q": int((g["status"] == "HARD_BREACH").sum()),
             "lcr_below_min_q": int((g["lcr"] < PARAMS["lcr_min"] - 1e-6).sum()),
-            "soft_breach_q": int((g["status"] == "soft_breach").sum()),
+            "limit_exceeded_q": int((g["status"] == "limit_exceeded").sum()),
             "hard_shortfall_bn": float(hard.sum()),
         })
     s = pd.DataFrame(out)
