@@ -16,6 +16,7 @@ are in-sample.
 ## Reports
 
 - **System v5 report (latest):** [docs/system_v5_report_en.md](docs/system_v5_report_en.md). Covers the Liquidity Execution Module, constraint attribution (slack, shadow price, binding frequency), forecast shrinkage, the robustness grid, the validation chain, and a pre-registered forward test ([docs/forward_test_preregistration.md](docs/forward_test_preregistration.md)).
+- **Our system vs USB's existing practice:** [docs/usb_vs_model_en.md](docs/usb_vs_model_en.md). Compares model performance (F1 vs the bank's forward-curve baseline, F2 vs the regulatory run-off assumption) and strategy (balance sheet, risk, regulatory metrics, P&L by rate regime) with what USB actually does.
 - **System v4 report:** [docs/system_v4_report.md](docs/system_v4_report.md). Covers hard constraints, the long-history rate→deposit study, swaps, the **pre-registered strict out-of-sample test** ([docs/oos_preregistration.md](docs/oos_preregistration.md)), and a comparison with USB's actual balance sheet.
 - **System v3 report:** [docs/system_v3_report.md](docs/system_v3_report.md)
 - **System v2 report** (F1 literature review, simpler F2): [docs/system_v2_report.md](docs/system_v2_report.md)
@@ -48,6 +49,7 @@ python src/f2_variants.py           # v4: F2 model selection (development sample
 python src/backtest.py oos          # v4: pre-registered strict OOS, 2015Q1-2022Q2 (run once)
 python src/bt_robustness.py oos
 python src/compare_usb.py           # v4: USB actual balance sheet vs model
+python src/usb_vs_model.py          # model performance and strategy vs USB's existing practice
 python src/v5_experiments.py        # v5: constraint attribution, when F2 matters, robustness grid
 python src/forward_test.py          # v5: records the 2026Q3 forward decision (outcome pending 2026Q4 data)
 python tests/test_alm.py

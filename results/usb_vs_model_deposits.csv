@@ -1,0 +1,4 @@
+assumption,quarters,avg_level_pct,breach_rate,covers_worst_quarter,worst_quarter,worst_realised_pct
+"our F2 (XGB, conditional) 5% quantile",43,-3.3554496515628904,0.023255813953488372,False,2022Q4,-4.081487802955408
+"USB own history, 5% quantile",35,-1.2297141372165363,0.11428571428571428,False,2022Q4,-4.081487802955408
+"regulatory LCR deposit run-off (stress, 30 days)",43,-18.543601756554484,0.0,True,2022Q4,-4.081487802955408

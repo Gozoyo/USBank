@@ -326,6 +326,10 @@ Reading the comparison:
 - **The trade-off it makes:** it keeps less cash and holds bills instead, which is exactly
   why the execution module is needed.
 
+A fuller comparison of model performance and strategy with USB's existing practice (forecasts
+vs the bank's own assumptions, behaviour, regulatory metrics, P&L by rate regime) is in
+[usb_vs_model_en.md](usb_vs_model_en.md).
+
 ## 6. Problem 5 — Is the backtest credible? The validation chain
 
 We separate *what each window can prove*. We do not let a window prove more than its history
