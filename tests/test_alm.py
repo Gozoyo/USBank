@@ -179,6 +179,17 @@ def test_dedication_and_immunization():
     assert abs(PARAMS["dur"] @ m["x"] - PARAMS["dur"][3] * m["h"] - 0.25 * m["b"]) < 1e-6
 
 
+def test_cash_flow_nodes_hold_in_time():
+    from alm import CF_NODES, cash_by_node
+    inp = toy(x_prev=np.array([5, 0, 0, 0, 95.0]))
+    sol = solve(dict(inp, cf_nodes=1.0))
+    assert sol["ok"] and sol["status"] == "ok"
+    for s in range(6):
+        m = cash_by_node(sol["x"], sol["e"], sol["k"], inp["scen_dy"][s], 30.0, sol["h"])
+        for n, _ in CF_NODES:
+            assert m[n] >= PARAMS["c_min_dep"] * 400 - 1e-6        # every payment node, every s
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

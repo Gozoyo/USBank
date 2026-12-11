@@ -71,6 +71,15 @@ PARAMS = {
     "pen_soft": 1e1,             # penalty per $ of internal-limit breach
 }
 
+# Cash-flow layer (v7, bond-dedication time structure): payment nodes inside the 90-day stress.
+# Each source of cash counts only from the day it can be turned into cash; the cumulative share
+# of the stressed demand D(s) due by each node is front-loaded (authors' assumption: a run is
+# fastest at the start). Day 90 is the existing survival constraint.
+CF_NODES = [(1, 0.20), (7, 0.40), (30, 0.70)]          # (day, cumulative share of D(s))
+CF_DAYS = np.array([0, 1, 1, 1, 30])                   # days to cash: reserves same day; bills and
+                                                       # Treasuries T+1; agency MBS via TBA ~ 1 month
+PARAMS.setdefault("cf_nodes", 0.0)                     # 1 = impose the payment nodes in C2
+
 IRRBB_USD = {"parallel": 0.02, "short": 0.03, "long": 0.015}   # BCBS d368 (2016) Annex 2, USD
 IRRBB_NAMES = ["parallel_up", "parallel_down", "steepener", "flattener", "short_up", "short_down"]
 
@@ -134,6 +143,18 @@ def survival_value(x, e, k, dy_s, demand, h: float = 0.0) -> float:
     return float((x - e) @ v - e @ margin + k + min(swap_value(dy_s), 0.0) * h - demand)
 
 
+def cash_by_node(x, e, k, dy_s, demand, h: float = 0.0) -> dict:
+    """Cash margin at each payment node: sources available by day n minus the share of D(s) due,
+    net of margin calls and swap variation margin (which are immediate). Day 90 = survival."""
+    v, margin = survival_coeffs(dy_s)
+    out = {}
+    for n, phi in CF_NODES + [(90, 1.0)]:
+        av = CF_DAYS <= n
+        out[n] = float(((x - e) * v * av).sum() - e @ margin + k + min(swap_value(dy_s), 0.0) * h
+                       - phi * demand)
+    return out
+
+
 def solve(inp: dict) -> dict:
     """C2 LP. inp keys: pool_fixed, x_prev(5), y0(5), res_rate, ff, exp_dy(5), scen_dy (S,5),
     scen_demand (S,), nco, hqla_ex, lendable, rwa, dep."""
@@ -185,6 +206,17 @@ def solve(inp: dict) -> dict:
         r[I["h"]] = -min(swap_value(inp["scen_dy"][s]), 0.0)                   # margin outflow
         r[I["s_surv"] + s] = -1
         Aub.append(r); bub.append(-(inp["scen_demand"][s] + c_min)); names.append("survival")
+    if inp.get("cf_nodes", P["cf_nodes"]):                           # payment nodes, every s
+        for n, phi in CF_NODES:
+            av = (CF_DAYS <= n).astype(float)
+            for s in range(S):
+                v, margin = survival_coeffs(inp["scen_dy"][s])
+                r = row(); r[:nb] = -v * av
+                r[I["e"]:I["e"] + ns] = (v * av)[SEC] + margin[SEC]
+                r[I["k"]] = -1
+                r[I["h"]] = -min(swap_value(inp["scen_dy"][s]), 0.0)
+                r[I["s_surv"] + s] = -1
+                Aub.append(r); bub.append(-(phi * inp["scen_demand"][s] + c_min)); names.append("cashflow")
     r = row(); r[I["buy"]:I["buy"] + ns] = 1; r[I["s_trade"]] = -1     # turnover
     Aub.append(r); bub.append(P["max_trade"] * max(inp["x_prev"][SEC].sum(), 1.0)); names.append("turnover")
     for lrow, dyj in zip(price_loss(stressed(irrbb_scenarios())), irrbb_scenarios()):  # CET1 hit

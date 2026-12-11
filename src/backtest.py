@@ -39,7 +39,7 @@ import pandas as pd
 from scipy.interpolate import RegularGridInterpolator
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from alm import (BUCKETS, IRRBB_NAMES, PARAMS, check_identity, irrbb_scenarios,  # noqa: E402
+from alm import (BUCKETS, cash_by_node, IRRBB_NAMES, PARAMS, check_identity, irrbb_scenarios,  # noqa: E402
                  cet1_shock_loss, execute_liquidity, ledger_step, lcr, price_loss, solve, survival_value, swap_value)
 from alm_mp import solve_mp  # noqa: E402
 from f1_rates import fit_factors, load_curve, ns_curve  # noqa: E402
@@ -57,6 +57,7 @@ STRATS = {  # name: (F1 centre model, F1 error model, F2 model, rate-linked depo
     "XGB-LIN": ("XGB", "XGB", "LIN", True), "VAR-XGB-0": ("VAR", "VAR", "XGB", False),
     "FWD-XGB": ("FWD", "RW", "XGB", True),
     "VAR-XGB-MP": ("VAR", "VAR", "XGB", True),   # same inputs, multi-period C2 (alm_mp, v6)
+    "VAR-XGB-CF": ("VAR", "VAR", "XGB", True),   # + payment-node cash-flow layer (v7 main)
     "DED": ("VAR", "VAR", "XGB", True),          # + bond dedication of the stressed demand (v6)
     "IMM": ("VAR", "VAR", "XGB", True),          # + duration immunization of the book (v6)
 }
@@ -273,6 +274,14 @@ def shrink_weights(f1: pd.DataFrame, f1m: str, origin: str) -> np.ndarray:
 HIST_WORST_DEP = 4.08   # USB's worst quarterly deposit outflow in the data (2022Q4), %
 
 
+def common_cash_nodes(x, e, k, h, dep, nondep) -> dict:
+    """Payment-node margins on the common yardstick (six IRRBB shocks, USB's worst quarterly
+    deposit outflow + LCR non-deposit outflows), worst over shocks, net of C_min ($bn)."""
+    d = HIST_WORST_DEP / 100 * dep + nondep
+    m = [cash_by_node(x, e, k, dy, d, h) for dy in irrbb_scenarios()]
+    return {n: min(z[n] for z in m) - PARAMS["c_min_dep"] * dep for n in m[0]}
+
+
 def common_stress(x, e, k, h, dep, nondep) -> float:
     """Model-independent yardstick, identical for every strategy: the six IRRBB shocks, each with
     USB's worst historical quarterly deposit outflow plus the LCR non-deposit outflows.
@@ -351,7 +360,8 @@ def run(mode: str, tag: str = "") -> None:
                         info["mp_value_bn"] = sol["plan_value"] - fx["plan_value"]
                         info["mp_dx_bn"] = float(np.abs(sol["x"] - sp["x"]).sum() / 2)
                 else:
-                    sol = solve(dict(inp, dedicate=m == "DED", immunize=m == "IMM"))
+                    sol = solve(dict(inp, dedicate=m == "DED", immunize=m == "IMM",
+                                         **({"cf_nodes": 1.0} if m == "VAR-XGB-CF" else {})))
                 if not sol["ok"]:
                     raise RuntimeError(f"{m} {t}: {sol['msg']}")
                 x, e, b, k, tc, sell = sol["x"], sol["e"], sol["b"], sol["k"], sol["tc"], sol["sell"]
@@ -379,6 +389,8 @@ def run(mode: str, tag: str = "") -> None:
                 "lcr": lcr(x, e, cal["hqla_ex"], cal["nco"]),
                 "survival_margin": common_stress(x, e, k, h, b_t["dep"], cal["nondep"]),
                 "swap_notional": h,
+                **{f"cash_node_d{n}": v for n, v in common_cash_nodes(x, e, k, h, b_t["dep"],
+                                                                      cal["nondep"]).items()},
                 "pool": x.sum(), **{f"x_{n}": v for n, v in zip(BUCKETS, x)},
                 "encumbered": e.sum(), "borrow": b, "contingent": k,
                 "collateral_room": b_t["lendable"] + float((1 - PARAMS["repo_haircut"]) @ e) - b - k,

@@ -36,7 +36,7 @@ from alm import PARAMS, irrbb_scenarios, price_loss, swap_value  # noqa: E402
 from backtest import usb_sheet  # noqa: E402
 
 RES = Path(__file__).resolve().parents[1] / "results"
-STRATS = ["M0", "VAR-XGB", "VAR-XGB-MP", "DED", "IMM"]
+STRATS = ["M0", "VAR-XGB", "VAR-XGB-CF", "VAR-XGB-MP", "DED", "IMM"]
 WINDOWS = {"oos": "2015Q1-2022Q2", "dev": "2022Q3-2025Q3", "holdout": "2025Q4-2026Q2"}
 B = ["res", "bill", "n2y", "n5y", "mbs"]
 # Time-weighted share of each $ that reprices within 12 months (constant balance sheet):
@@ -122,7 +122,7 @@ def main() -> None:
     bench = []
     for w, label in WINDOWS.items():
         d = pd.read_csv(RES / f"bt_log_{w}.csv")
-        for s in ["M0", "VAR-XGB", "DED", "IMM"]:
+        for s in ["M0", "VAR-XGB", "VAR-XGB-CF", "DED", "IMM"]:
             q = d[d["strategy"] == s]
             dur_net = (q["dur_pool"] * q["pool"] - PARAMS["dur"][3] * q["swap_notional"]) / q["pool"]
             bench.append({"window": label, "strategy": s, "cum_pnl_bn": q["pnl"].sum(),
@@ -131,7 +131,8 @@ def main() -> None:
                           "avg_net_dur": dur_net.mean(), "avg_lcr": q["lcr"].mean(),
                           "avg_bills_res_bn": (q["x_res"] + q["x_bill"]).mean(),
                           "avg_borrow_bn": q["borrow"].mean(), "max_cet1_hit_bp": q["cet1_hit_irrbb_bp"].max(),
-                          "exec_cost_mn": 1e3 * q["exec_cost"].sum()})
+                          "exec_cost_mn": 1e3 * q["exec_cost"].sum(),
+                          **{f"min_cash_node_d{n}_bn": q[f"cash_node_d{n}"].min() for n in (1, 7, 30, 90)}})
     pd.DataFrame(bench).to_csv(RES / "v6_benchmarks.csv", index=False)
     tail = []
     p = pd.read_csv(RES / "f2_panel_predictions_dev.csv")

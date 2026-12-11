@@ -2,8 +2,8 @@
 
 Date: 2026-12-10 · Paper due: 2026-12-21 · Status: awaiting team confirmation
 
-> **v6 update (2026-12-11):** precise definitions, time indices, data frequencies, the
-> multi-period C2, industry risk measures and the model-choice rationale are in
+> **v7 update (2026-12-11):** the three constraint layers (cash flow, regulatory liquidity,
+> capital defence), definitions, time structure and model-choice rationale are in
 > [definitions_and_framework_en.md](definitions_and_framework_en.md).
 
 This version replaces v1 of the same day. Following the team's plan, the structure is now
