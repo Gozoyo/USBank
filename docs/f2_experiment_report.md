@@ -1,71 +1,115 @@
-# F2 流动性需求预测：首轮实验报告
+# F2 liquidity-demand forecasting: first-round experiment report
 
-日期：2026-12-10 · 代码：`src/` · 结果：`results/` · 状态：首轮，未调参
+Date: 2026-12-10 · Code: `src/` · Results: `results/` · Status: first round, untuned
 
-## 1. 研究问题
+## 1. Research question
 
-USB 自己只有大约 80 个可用季度，正常时期的存款变动很小，也从来没有经历过挤兑。**借用其他银行的数据，能不能更好地预测 USB 下一季度存款增长的分位数？**重点看下尾，也就是 5% 和 10% 分位数，因为这是流动性需求情景的输入。
+USB has only about 80 usable quarters of its own data. Its deposit changes in normal times
+are small, and it has never been through a run.
 
-## 2. 数据
+**Can borrowing data from other banks forecast the quantiles of USB's next-quarter deposit
+growth better?**
 
-| 内容 | 来源 | 规模 |
+The focus is the lower tail, the 5% and 10% quantiles, because these feed the
+liquidity-demand scenarios.
+
+## 2. Data
+
+| Content | Source | Size |
 |---|---|---|
-| 银行面板 | FDIC BankFind API（Call Report 数据，自动下载，`src/collect_data.py`） | 2005Q1–2026Q3，318 家银行，20,636 个银行-季度 |
-| 宏观 | FRED：FEDFUNDS、DGS3MO、DGS2、DGS10、VIX、Brent、CPI、UNRATE | 季度均值 |
-| 建模样本 | 资产不低于 10 亿美元，存款/资产不低于 30%，去掉并购季度和清盘 | 17,356 行，306 家银行，其中 USB 84 行 |
+| Bank panel | FDIC BankFind API (Call Report data, downloaded automatically by `src/collect_data.py`) | 2005Q1–2026Q3, 318 banks, 20,636 bank-quarters |
+| Macro | FRED: FEDFUNDS, DGS3MO, DGS2, DGS10, VIX, Brent, CPI, UNRATE | Quarterly averages |
+| Modelling sample | Assets ≥ $1bn, deposits/assets ≥ 30%, merger quarters and liquidations removed | 17,356 rows, 306 banks, of which USB 84 rows |
 
-- **目标变量**：存款对数增长率（%），从季度 t 到 t+1。
-- **特征**：
-  - 银行特征（季度 t）：未保险存款占比、无息存款占比、经纪存款占比、定期存款占比、核心存款占比、现金/资产、证券/资产、AFS 占比、国债/资产、MBS/资产、贷存比、权益/资产、一级资本比率、借款/资产、FHLB/资产、未使用承诺/资产、存款成本及其变化、过去两期增长。
-  - 宏观特征：联邦基金利率水平、过去一季和一年的变化、10 年期利率及其变化、期限利差、VIX、油价变化、CPI 同比、失业率。
-  - 交互项：未保险存款占比 × 利率变化等。
-- **并购处理**：单季存款增长超过 15% 的季度视为并购，剔除，但 2020Q1–Q2 疫情期间的存款激增除外。共标记 1,251 个季度。USB 被标记的是 2008Q4（收购 Downey/PFF）和 **2023Q2（MUFG Union Bank 并入 USBNA，+16.4%）**。
+**Target.** Log deposit growth (%) from quarter t to t+1.
 
-## 3. 模型
+**Features.**
 
-| 代码 | 借数据的方式 | 模型 |
+- *Bank characteristics (quarter t):*
+  - deposit mix: uninsured, non-interest-bearing, brokered, time and core deposit shares;
+  - asset mix: cash/assets, securities/assets, AFS share, Treasuries/assets, MBS/assets;
+  - balance-sheet ratios: loan-to-deposit ratio, equity/assets, Tier 1 ratio,
+    borrowing/assets, FHLB/assets, unused commitments/assets;
+  - deposit cost and its change;
+  - the last two quarters' growth.
+- *Macro:* fed funds level and its change over the last quarter and year; the 10-year rate
+  and its change; the term spread; VIX; the oil-price change; CPI year-on-year; unemployment.
+- *Interactions:* e.g. uninsured share × rate change.
+
+**Mergers.** A quarter with single-quarter deposit growth above 15% is treated as a merger
+and removed. The 2020Q1–Q2 pandemic deposit surge is the exception. In total 1,251 quarters
+are flagged. For USB, the flagged quarters are:
+
+- 2008Q4 (Downey/PFF acquisitions);
+- **2023Q2 (MUFG Union Bank merged into USBNA, +16.4%)**.
+
+## 3. Models
+
+| Code | How data are borrowed | Model |
 |---|---|---|
-| U1 | 不借 | USB 自身历史的经验分位数（扩展窗口） |
-| U2 | 不借 | USB 自身的线性分位数回归（上期增长、利率变化、一年累计加息、期限利差） |
-| GL | 只借，训练集排除 USB | 全局线性分位数回归（306 家银行） |
-| GX | 只借，训练集排除 USB | 全局分位数 XGBoost（**方案 A**） |
-| GX+ | 借数据，训练集含 USB | 全局分位数 XGBoost |
-| **B** | 借数据 + USB 部分汇总 | GL + 收缩后的 USB 偏移量 |
-| **D** | 借数据 + USB 修正 | GX + 收缩后的 USB 偏移量（**主方案**） |
+| U1 | No borrowing | Empirical quantiles of USB's own history (expanding window) |
+| U2 | No borrowing | USB-only linear quantile regression (last growth, rate change, one-year cumulative hikes, term spread) |
+| GL | Borrowing only; USB excluded from training | Global linear quantile regression (306 banks) |
+| GX | Borrowing only; USB excluded from training | Global quantile XGBoost (**option A**) |
+| GX+ | Borrowing; USB included in training | Global quantile XGBoost |
+| **B** | Borrowing + partial pooling for USB | GL + a shrunk USB offset |
+| **D** | Borrowing + USB correction | GX + a shrunk USB offset (**main option**) |
 
-- **USB 偏移量**：只用 USB **过去**的滚动预测误差，取其 τ 分位数，再乘以收缩权重 n/(n+8)。
-- **超参数事先固定**，全程不调：XGBoost 300 棵树、深度 3、学习率 0.05；收缩强度 K = 8。
+- **USB offset:** the τ-quantile of USB's **past** rolling forecast errors only, multiplied
+  by the shrinkage weight n/(n+8).
+- **Hyperparameters fixed in advance** and never tuned: XGBoost with 300 trees, depth 3,
+  learning rate 0.05; shrinkage strength K = 8.
 
-## 4. 验证设计
+## 4. Validation design
 
-- **滚动、扩展窗口**：每年年初用此前已经实现的目标重新训练，不随机切分，避免同一季度的宏观冲击把信息泄漏到训练集。
-- **开发期**：目标季度 2015Q1–2025Q4（2010–2014 年只用于积累 USB 的历史误差）。
-- **2026 留出期**：模型冻结在 2025Q4，**只运行一次**，目标季度是 2026Q1–Q3。
-  - 需要说明的是，团队此前已经在原论文里看过 2026 年的数据，所以这里只能算“伪样本外”（见设计文档 4.4）。
-- **指标**：分位数损失（pinball loss，越低越好）；覆盖率，即实际值低于预测分位数的比例，理想值等于 τ。差异检验：每季度先取平均损失，再计算 Newey–West t 值（Diebold–Mariano 式）。
+- **Rolling, expanding window.** Models are retrained at the start of each year on targets
+  already realised. No random splits, so that a macro shock in one quarter cannot leak into
+  training.
+- **Development period:** target quarters 2015Q1–2025Q4. Years 2010–2014 are used only to
+  build up USB's history of errors.
+- **2026 holdout:** models frozen at 2025Q4 and **run once**, for target quarters
+  2026Q1–Q3. Note that the team had already seen 2026 data in the original paper, so this is
+  only "pseudo-out-of-sample" (see design document 4.4).
+- **Metrics:**
+  - Pinball (quantile) loss; lower is better.
+  - Coverage: the share of actual values below the forecast quantile. Ideally it equals τ.
+  - Difference tests: average the loss per quarter first, then compute a Newey–West t-value
+    (Diebold–Mariano style).
 
-## 5. 结果
+## 5. Results
 
-### 5.1 全部银行：借数据有没有用？（`results/f2_summary_*.csv`、`results/f2_tests.csv`）
+### 5.1 All banks: does borrowing data help? (`results/f2_summary_*.csv`, `results/f2_tests.csv`)
 
-开发期 2015–2025，8,713 个银行-季度：
+Development period 2015–2025, 8,713 bank-quarters:
 
-| 模型 | 5% 损失 | 5% 覆盖率 | 10% 损失 | 10% 覆盖率 | 中位数损失 |
+| Model | 5% loss | 5% coverage | 10% loss | 10% coverage | Median loss |
 |---|---|---|---|---|---|
-| LOCAL（每家银行只用自己的历史） | 0.559 | 6.7% | 0.853 | 11.2% | 1.748 |
-| GL 全局线性 | 0.622 | 4.1% | 0.909 | 8.7% | 1.711 |
-| **GX 全局 XGBoost** | **0.555** | **3.9%** | **0.838** | 8.6% | **1.691** |
+| LOCAL (each bank uses only its own history) | 0.559 | 6.7% | 0.853 | 11.2% | 1.748 |
+| GL global linear | 0.622 | 4.1% | 0.909 | 8.7% | 1.711 |
+| **GX global XGBoost** | **0.555** | **3.9%** | **0.838** | 8.6% | **1.691** |
 
-- **中位数**：GX 显著优于 LOCAL，每季度损失差 −0.062，NW t = −4.4。
-- **下尾**：损失差异不显著（5% 分位 t = −0.3，10% 分位 t = −1.0）。不过 GX 的覆盖率更接近名义水平，LOCAL 的 5% 分位实际被跌穿 6.7% 的时间，说明它低估了尾部风险。
-- **2026 留出期**（497 个银行-季度）：GX 在三个分位数上的损失都是最低（5%：0.342，LOCAL 为 0.395，GL 为 0.444）。但只有 3 个季度，t 值没有参考意义。
-- **2023Q1 压力期**（182 家银行，`results/f2_stress_2023Q1.csv`）：GL 预测的 5% 分位与实际增长的排序相关为 **0.37**，GX 为 0.26，LOCAL 只有 0.12，也就是说**借数据的模型更能识别出哪些银行会流失存款**。不过三种模型在压力季度都覆盖不足（5% 分位被跌穿的比例为 GX 15.9%、LOCAL 24.2%、GL 4.9%），说明压力期需要单独的情景叠加，这和设计文档 F2 里“需求情景 = 正常漂移 + 压力流出”的结构一致。
+- **Median.** GX is significantly better than LOCAL: the per-quarter loss difference is
+  −0.062, NW t = −4.4.
+- **Lower tail.** The loss differences are not significant (t = −0.3 at the 5% quantile,
+  −1.0 at the 10%). GX's coverage is closer to nominal, however. LOCAL's 5% quantile is
+  breached 6.7% of the time, so it understates tail risk.
+- **2026 holdout** (497 bank-quarters). GX has the lowest loss at all three quantiles (5%:
+  0.342, vs 0.395 for LOCAL and 0.444 for GL). With only 3 quarters, the t-values carry no
+  weight.
+- **2023Q1 stress quarter** (182 banks, `results/f2_stress_2023Q1.csv`).
+  - *Ranking:* the rank correlation between the forecast 5% quantile and actual growth is
+    **0.37** for GL, 0.26 for GX and only 0.12 for LOCAL. **Models that borrow data are
+    better at identifying which banks will lose deposits.**
+  - *Coverage:* all three models under-cover in the stress quarter. The 5% quantile is
+    breached for 15.9% of banks under GX, 24.2% under LOCAL and 4.9% under GL.
+  - *Implication:* stress periods need a separate scenario overlay. This matches the
+    "demand scenario = normal drift + stress outflow" structure of F2 in the design document.
 
-### 5.2 USB：借数据对 USB 本身有没有用？
+### 5.2 USB: does borrowing data help for USB itself?
 
-开发期，43 个季度：
+Development period, 43 quarters:
 
-| 模型 | 5% 损失 | 5% 覆盖率 | 10% 损失 | 中位数损失 |
+| Model | 5% loss | 5% coverage | 10% loss | Median loss |
 |---|---|---|---|---|
 | U1 | 0.215 | 4.7% | 0.324 | 0.903 |
 | **U2** | **0.191** | 2.3% | **0.310** | 0.923 |
@@ -75,44 +119,64 @@ USB 自己只有大约 80 个可用季度，正常时期的存款变动很小，
 | B | 0.297 | 2.3% | 0.414 | 0.870 |
 | **D** | 0.231 | **4.7%** | 0.367 | 0.885 |
 
-2026 留出期只有 3 个季度，仅作参考：D 的中位数损失 0.197，是所有模型里最低的（U2 为 0.386）；5% 损失 0.097，与 U2 的 0.095 持平。
+The 2026 holdout has only 3 quarters, so it is for reference only. D's median loss of 0.197
+is the lowest of all models (U2: 0.386). Its 5% loss of 0.097 is level with U2's 0.095.
 
-- **D 与 U2 比较**：下尾差异不显著（5% 分位 t = 1.3）；中位数上 D 略好，同样不显著。
-- **B 和 GX 与 U2 比较**：下尾显著更差（t 值在 2.4 到 4.6 之间）。原因是同业的尾部比 USB 宽得多，直接搬过来对 USB 过于保守。
+- **D vs U2.** The lower-tail difference is not significant (t = 1.3 at the 5% quantile).
+  D is slightly better at the median, also not significantly.
+- **B and GX vs U2.** Significantly worse in the lower tail (t between 2.4 and 4.6). Peer
+  tails are much wider than USB's, so carrying them over unchanged is too conservative for
+  USB.
 
-### 5.3 一个反例：2022Q4（`results/f2_usb_2023.csv`）
+### 5.3 A counterexample: 2022Q4 (`results/f2_usb_2023.csv`)
 
-USB 在 2022Q4 的实际存款增长是 **−4.08%**，为样本期内最差的一个季度。各模型给出的 5% 分位数如下：
+USB's actual deposit growth in 2022Q4 was **−4.08%**, the worst quarter in the sample. The
+5% quantiles from each model:
 
-| 模型 | U1 | U2 | D | B | GX | GL |
+| Model | U1 | U2 | D | B | GX | GL |
 |---|---|---|---|---|---|---|
-| 5% 分位 | −1.51 | −2.54 | −1.42 | −2.94 | −3.80 | −4.90 |
+| 5% quantile | −1.51 | −2.54 | −1.42 | −2.94 | −3.80 | −4.90 |
 
-只有完全依赖同业数据的 GL 覆盖了这次流出，GX 接近覆盖；**只用 USB 自己数据的模型，以及按 USB 历史收缩过的 D，都被跌穿了**。
+Only GL, which relies entirely on peer data, covers this outflow; GX comes close. **The
+USB-only models, and D (shrunk towards USB's history), are all breached.**
 
-## 6. 结论（首轮）
+## 6. Conclusions (first round)
 
-1. **借数据在“整个银行体系”层面有效**：中位数预测显著改善，尾部校准更好，压力期更能识别脆弱的银行。
-2. **对 USB 正常时期的尾部，USB 自己的历史已经够用**，借来的同业尾部偏宽。D 通过 USB 残差修正，把差距缩小到不显著，是汇总模型中对 USB 最好的。
-3. **但正常时期的分数掩盖了真正的风险**：USB 最差的那个季度（2022Q4），只有不按 USB 历史收缩的同业模型覆盖住了。这正是借数据的意义所在：USB 没见过的尾部，要从同业那里学。
-4. **因此建议 F2 输出两条线**：
-   - 正常时期的漂移用 **D**；
-   - 压力情景的尾部用 **GL/GX 的同业分位数**（不收缩），叠加监管流出率。
+1. **Borrowing data works at the level of the banking system.** Median forecasts improve
+   significantly, tail calibration is better, and fragile banks are identified better in
+   stress.
+2. **For USB's normal-time tail, USB's own history is enough.** Borrowed peer tails are too
+   wide. D narrows the gap to insignificance through the USB residual correction, making it
+   the best pooled model for USB.
+3. **Normal-time scores hide the real risk.** In USB's worst quarter (2022Q4), only the
+   peer models that are not shrunk towards USB's history covered the outflow. This is the
+   point of borrowing data: tails USB has never seen must be learned from peers.
+4. **F2 should therefore output two lines:**
+   - normal-time drift from **D**;
+   - stress-scenario tails from **GL/GX peer quantiles** (unshrunk), plus regulatory outflow
+     rates.
 
-   这种做法既符合数据，也和银行“基准情景 + 压力情景”的实际做法一致。
+   This fits the data and matches banks' actual "baseline + stress scenario" practice.
 
-## 7. 局限
+## 7. Limitations
 
-- 季度 t 的 Call Report 要到季末约 30 天后才公开，模型实际在 t+1 季度开始约一个月后才能发出预测。
-- 并购规则（增长超过 15%）比较粗糙，可能误删真实的存款流入，也会漏掉小规模并购。
-- SVB、Signature 在季末前倒闭，没有对应观测（删失），尾部仍然被低估。
-- USB 的开发期样本只有 43 个季度，留出期只有 3 个季度，任何“显著更好”的结论都要谨慎对待。
-- 超参数未调；方案 C（相似银行加权）还没做。
-- 银行层面（USBNA）的存款与控股公司层面的 10-K 口径不同。
+- The quarter-t Call Report becomes public about 30 days after quarter end, so the model can
+  issue a forecast only about one month into quarter t+1.
+- The merger rule (growth above 15%) is crude. It may wrongly delete genuine deposit inflows
+  and miss small mergers.
+- SVB and Signature failed before quarter end and have no observation (censored), so the tail
+  is still understated.
+- USB's development sample has only 43 quarters and the holdout only 3, so any "significantly
+  better" claim should be treated with caution.
+- Hyperparameters are untuned; option C (similarity-weighted banks) is not done yet.
+- Bank-level (USBNA) deposits differ from the holding company's 10-K figures.
 
-## 8. 下一步
+## 8. Next steps
 
-1. 加入方案 C，用与 USB 的特征距离加权，并对 K 做敏感性分析（只在开发期调）。
-2. 按存款类型拆分预测（未保险存款和无息存款），并与 LCR 流出率对接，形成 D^{(s)}。
-3. 把 F2 的两条输出接入 C1/C2。
-4. 用 F1（利率曲线预测）的情景替换目前作为特征的实际利率，做条件预测。
+1. Add option C, weighting peers by characteristic distance to USB, with a sensitivity
+   analysis on K (tuned on the development period only).
+2. Forecast by deposit type (uninsured and non-interest-bearing) and link to LCR outflow
+   rates to form D^{(s)}.
+3. Connect F2's two outputs to C1/C2.
+4. Replace the actual rates used as features with F1 yield-curve scenarios, for conditional
+   forecasts.

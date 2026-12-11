@@ -1,236 +1,341 @@
-# 设计文档（修订 v2）：USB 预测驱动的动态 ALM 系统
+# Design document (revision v2): a forecast-driven dynamic ALM system for USB
 
-日期：2026-12-10 · 论文截止：2026-12-21 · 状态：待团队确认
-本版取代同日 v1，结构按团队方案改为“两个预测模型 + 两个计算模型”，并在第 4 节列出逻辑漏洞和修正方案。
+Date: 2026-12-10 · Paper due: 2026-12-21 · Status: awaiting team confirmation
+
+This version replaces v1 of the same day. Following the team's plan, the structure is now
+"two forecasting models + two computational models". Section 4 lists the logical gaps in
+the plan and the fixes for them.
 
 ---
 
-## 1. 一句话
+## 1. In one sentence
 
-以 U.S. Bancorp（USB）为研究对象，建立一个 ALM 系统：用**利率曲线预测（F1）**和**流动性需求预测（F2）**生成未来情景，经过**资产负债表引擎（C1）**推演，由**优化引擎（C2）**每季度滚动决定缓冲规模、缓冲构成和融资安排。用其他银行的数据参与训练；**2026 年为样本外**，其余年份为样本内。
+We build an ALM system for U.S. Bancorp (USB). A **yield-curve forecast (F1)** and a
+**liquidity-demand forecast (F2)** generate future scenarios. A **balance-sheet engine (C1)**
+projects the bank forward under them. An **optimisation engine (C2)**, rolled every quarter,
+decides the size of the buffer, its composition and the funding arrangements. Data from other
+banks are used in training. **2026 is out-of-sample**; all other years are in-sample.
 
-三个升级点（相对原论文的单期 LP）：
-- **Predictive**：利率和存款不再只靠人为设定，而是由模型预测。
-- **Balance-sheet-aware**：资金来源、资金需求和资产负债一起建模，不再只看一个证券池。
-- **Dynamic**：每季度根据新信息重新优化。
+Three upgrades over the original paper's single-period LP:
 
-## 2. 系统结构
+- **Predictive:** rates and deposits are forecast by models instead of being set by hand.
+- **Balance-sheet-aware:** funding sources, funding needs, assets and liabilities are modelled
+  together, not a single securities pool.
+- **Dynamic:** the problem is re-optimised every quarter with new information.
+
+## 2. System structure
 
 ```
-历史数据（USB + 同业银行财报，市场与宏观数据）
-        │
-   ┌────┴─────────────┐
-   F1 利率曲线预测        F2 流动性需求预测
-   (RW / VAR / XGBoost)   (同业面板 → USB)
-   └────┬─────────────┘
-        │  情景 s = 1..S（利率路径 × 需求路径）
-   C1 资产负债表引擎（存量-流量一致）
-        │
-   C2 优化引擎（规模 + 构成 + 融资；每季度滚动）
-        │
-   评估：预测回测 + 策略回测（M0–M3），2026 年为留出期
+Historical data (USB + peer-bank filings, market and macro data)
+        |
+   +----+--------------------+
+   F1 yield-curve forecast       F2 liquidity-demand forecast
+   (RW / VAR / XGBoost)          (peer panel -> USB)
+   +----+--------------------+
+        |  scenarios s = 1..S (rate path x demand path)
+   C1 balance-sheet engine (stock-flow consistent)
+        |
+   C2 optimisation engine (size + composition + funding; rolling quarterly)
+        |
+   Evaluation: forecast backtests + strategy backtests (M0-M3); 2026 is the holdout
 ```
 
-## 3. 四个模块（整理后的版本）
+## 3. The four modules (consolidated version)
 
-### F1 利率曲线预测
+### F1 yield-curve forecast
 
-- **目标**：未来 h 期的国债收益率曲线 ŷ_{t+h} 的**中心预测**和**分布**。
-- **降维（修正）**：不逐个期限预测，而是先把曲线拟合成 Nelson–Siegel 的三个因子（水平、斜率、曲率），只预测这三个因子（Diebold–Li 2006 的标准做法），再还原成整条曲线。这样 VAR 和 XGBoost 的比较对象相同，维度也低。
-- **模型**：随机游走 RW（**必须作为基准**）、远期曲线隐含预测、VAR、XGBoost。
-- **特征 X_t**：曲线因子的滞后项、联邦基金利率、通胀、经济增长、油价、VIX。宏观变量一律按**发布时**能拿到的数据使用。
-- **频率**：月度。季度决策时，取所需期限的预测。
-- **输出**：中心预测，以及残差 bootstrap 得到的 S 条利率路径。
+- **Target:** a **central forecast** and a **distribution** of the Treasury curve ŷ_{t+h}
+  h periods ahead.
+- **Dimension reduction (fix):** we do not forecast each maturity separately. The curve is
+  first fitted to the three Nelson–Siegel factors (level, slope, curvature). Only these factors
+  are forecast, the standard approach of Diebold–Li (2006), and the full curve is then rebuilt.
+  This keeps VAR and XGBoost comparable and the dimension low.
+- **Models:** random walk RW (**mandatory baseline**), forward-curve-implied forecast, VAR,
+  XGBoost.
+- **Features X_t:**
+  - lags of the curve factors;
+  - fed funds rate, inflation, growth, oil price and VIX.
 
-### F2 流动性需求预测
+  Macro variables are always used as they were **available at release**.
+- **Frequency:** monthly. Quarterly decisions take the forecast at the required horizon.
+- **Output:** the central forecast, plus S rate paths from a residual bootstrap.
 
-- **目标**：USB 下一季度的存款增长 ĝ_{t+1}，以及它的**下尾分位数**（例如 5%、1%）。
-- **训练数据**：同业面板（FDIC BankFind API，即 Call Report 数据）。规则：2005 年以来资产曾经超过 100 亿美元的所有银行（318 家）；建模样本限定为资产不低于 10 亿美元、存款/资产不低于 30%。**2023 年倒闭的银行保留在样本里**（First Republic 2023Q1 的 −52% 在样本中；SVB 和 Signature 在季末前已经倒闭，没有对应观测，属于删失）。
-- **怎么借数据（2026-12-10 团队选定）**：主模型用 **D**（全局分位数 XGBoost + USB 残差收缩修正），对照用 **B**（全局线性分位数回归 + 收缩的 USB 偏移）。另外三种借法（A 完全汇总、C 相似银行加权，以及只用 USB 自己数据的 U1/U2）作为基准一起比较。首轮实验结果见 [f2_experiment_report.md](f2_experiment_report.md)。
-- **设定（修正，见漏洞 4.2）**：
+### F2 liquidity-demand forecast
+
+- **Target:** USB's deposit growth next quarter, ĝ_{t+1}, and its **lower-tail quantiles**
+  (e.g. 5% and 1%).
+- **Training data:** a peer panel from the FDIC BankFind API (Call Report data).
+  - **Universe:** every bank whose assets exceeded $10bn at any time since 2005 (318 banks).
+  - **Modelling sample:** banks with assets ≥ $1bn and deposits/assets ≥ 30%.
+  - **Failures stay in:** banks that failed in 2023 are kept. First Republic's −52% in
+    2023Q1 is in the sample. SVB and Signature failed before quarter end, so they have no
+    observation (censored).
+- **How data are borrowed (team choice, 2026-12-10).**
+  - Main model **D**: a global quantile XGBoost plus a shrunk USB residual correction.
+  - Comparison model **B**: a global linear quantile regression plus a shrunk USB offset.
+  - Three other ways of borrowing serve as benchmarks: A (full pooling), C (similarity-weighted
+    banks), and USB-only models (U1/U2).
+
+  First-round results are in [f2_experiment_report.md](f2_experiment_report.md).
+- **Specification (fix; see gap 4.2):**
   ```
   g_{i,t+1} = α_i + β₁ Δr_t + β₂ (X_{i,t} × Δr_t) + δ' Z_{i,t} + θ' M_t + ε_{i,t+1}
   ```
-  - X_{i,t}：未保险存款占比、证券/资产比例、久期缺口、一级资本比例、规模。
-  - M_t：宏观变量，用来**代替时间固定效应 γ_t**。
-  - 模型对比：面板 OLS、分位数回归、分位数 XGBoost。
-- **需求情景（修正，见漏洞 4.3）**：
+  - X_{i,t}: uninsured-deposit share, securities/assets, duration gap, Tier 1 ratio, size.
+  - M_t: macro variables, used **in place of time fixed effects γ_t**.
+  - Models compared: panel OLS, quantile regression, quantile XGBoost.
+- **Demand scenarios (fix; see gap 4.3):**
   ```
-  D^{(s)}_{t+h} = 正常期存款漂移（F2 预测） + 压力期流出（监管 LCR 流出率 × 压力倍数 m^{(s)}）
+  D^{(s)}_{t+h} = normal-time deposit drift (F2 forecast)
+                  + stress outflow (regulatory LCR outflow rate × stress multiplier m^{(s)})
   ```
-  存款预测**不等于**监管 30 天净流出，两者分开建模后再相加。
+  The deposit forecast is **not** the regulatory 30-day net outflow. The two are modelled
+  separately and then added.
 
-### C1 资产负债表引擎
+### C1 balance-sheet engine
 
-- **科目**：现金与准备金、AFS、HTM、贷款、其他资产；存款、借款、其他负债、权益。蓝色科目（现金、AFS）可以决策，绿色科目（存款、借款）重点建模，灰色科目外生给定。
-- **完整的存量-流量方程（修正，见漏洞 4.6）**：
+- **Line items:**
+  - Assets: cash and reserves, AFS, HTM, loans, other assets.
+  - Liabilities and equity: deposits, borrowing, other liabilities, equity.
+  - Treatment:
+    - cash and AFS are decision variables;
+    - deposits and borrowing are modelled in detail;
+    - the other items are exogenous.
+- **Full stock-flow equations (fix; see gap 4.6):**
   ```
-  Dep_{t+1}  = Dep_t + ΔDep_t                                 （外生，来自 F2 情景）
-  Q_{i,t+1}  = Q_{i,t} + Buy_{i,t} − Sell_{i,t} − Mat_{i,t}      （按面值计）
+  Dep_{t+1}  = Dep_t + ΔDep_t                                 (exogenous, from F2 scenarios)
+  Q_{i,t+1}  = Q_{i,t} + Buy_{i,t} − Sell_{i,t} − Mat_{i,t}      (at par)
   F_{t+1}    = F_t + NewBorrow_t − Repay_t
   C_{t+1}    = C_t + ΔDep_t + NewBorrow_t − Repay_t
                + Σ_i (P_i·Sell_i − P_i·Buy_i + Mat_i) + Coupon_t
-               + NII_其他_t − FundingCost_t − Tax_t − Div_t − ΔLoans_t
+               + OtherNII_t − FundingCost_t − Tax_t − Div_t − ΔLoans_t
   E_{t+1}    = E_t + NetIncome_t − Div_t + ΔAOCI_t
   ```
-  以现金为轧差项，每期**断言** A_t = L_t + E_t（误差小于 1e-6），这一条写进测试。
-- **会计口径**：AFS 按市值计、变动进 AOCI；HTM 按摊余成本计；卖出时实现损益。
-- **输出**：每期的 NII、经济总回报、LCR、压力覆盖率 C_t、CET1（含与不含 AOCI 两种口径）。
+  Cash is the balancing item. Every period we **assert** A_t = L_t + E_t (error below 1e-6),
+  and this check is part of the tests.
+- **Accounting basis:** AFS at market value, with changes going to AOCI; HTM at amortised
+  cost; gains and losses realised on sale.
+- **Output per period:**
+  - NII and total economic return;
+  - LCR and the stress coverage ratio C_t;
+  - CET1, both with and without AOCI.
 
-### C2 优化引擎
+### C2 optimisation engine
 
-- **决策变量 x**：
-  - 缓冲构成（准备金、T-bill、T-note、MBS），沿用原论文的 LP。
-  - 有担保 / 批发**借款**金额。
-  - **已预备未动用**的融资额度（FHLB、贴现窗口预先抵押）。它不计入 HQLA，但计入生存天数。
-- **缓冲规模不是独立变量（修正，见漏洞 4.5）**：贷款和存款外生时，缓冲规模 = 存款 + 借款 + 权益 − 贷款 − 其他资产，所以“缓冲规模”通过“借多少”来控制。
-- **目标（修正，见漏洞 4.7）**：
+- **Decision variables x:**
+  - Buffer composition (reserves, T-bills, T-notes, MBS), as in the original paper's LP.
+  - Secured / wholesale **borrowing**.
+  - **Pre-positioned, undrawn** funding capacity (FHLB, collateral pre-pledged at the discount
+    window). It does not count as HQLA but does count towards survival days.
+- **Buffer size is not a separate variable (fix; see gap 4.5).** With loans and deposits
+  exogenous, buffer size = deposits + borrowing + equity − loans − other assets. Buffer size
+  is therefore controlled through how much the bank borrows.
+- **Objective (fix; see gap 4.7):**
   ```
-  max_x  E_s[ 经济总回报 ] = E_s[ 利息收入 + 持有证券市值变动 − 融资成本 − 交易成本 ]
+  max_x  E_s[ total economic return ]
+       = E_s[ interest income + market-value change of securities − funding cost − trading cost ]
   ```
-  卖出证券时只计市值，**不再另外加一笔实现损失**，否则会重复计算。会计 NII 和 CET1 放进约束，不进目标。
-- **约束**：
-  - LCR_t ≥ LCR_min
-  - 压力覆盖率的 **CVaR_95%** 或机会约束 ≥ C_min（**替代** “对所有 s 都成立”，见漏洞 4.8）
-  - Basel 冲击损失上限（原论文的约束）
-  - CET1（含 AOCI）≥ 下限
-  - 借款额度、抵押品、单期交易规模上限
-- 用 Rockafellar–Uryasev 写法时，问题仍然是 LP，原有求解器可以直接扩展。
-- **滚动**：每季度末用当时能拿到的数据重新求解，执行第一期决策，下一季度再解（简化版 MPC）。
+  A sale counts only through market value. **No separate realised loss is added**, which
+  would double count. Accounting NII and CET1 enter as constraints, not the objective.
+- **Constraints:**
+  - LCR_t ≥ LCR_min.
+  - A **CVaR_95%** or chance constraint on the stress coverage ratio ≥ C_min. This **replaces**
+    "for all s" (see gap 4.8).
+  - Basel shock-loss cap (the original paper's constraint).
+  - CET1 (including AOCI) ≥ a floor.
+  - Limits on borrowing, collateral and per-period trade size.
+- With the Rockafellar–Uryasev formulation the problem stays an LP, so the existing solver
+  extends directly.
+- **Rolling:** at each quarter end, re-solve with the data available then, execute the first
+  period's decision, and solve again next quarter (a simplified MPC).
 
-## 4. 逻辑漏洞与修正（按严重程度排序）
+## 4. Logical gaps and fixes (ordered by severity)
 
-### 4.1 【严重】F1 的中心预测一旦进入目标函数，优化器就会去“赌利率”
+### 4.1 [Severe] Once F1's central forecast enters the objective, the optimiser bets on rates
 
-E[回报] 用的是 F1 的中心预测，优化器就会押注预测的利率方向。这与原论文自己的结论矛盾（“多出来的收益是期限溢价押注”），也不是银行 ALM 的实际做法：资金部门一般用远期曲线作基准，情景只用于衡量风险。此外，收益率曲线预测很难跑赢随机游走，这在文献中是公认的事实。
+E[return] uses F1's central forecast, so the optimiser bets on the forecast direction of
+rates. This contradicts the original paper's own finding that the extra return was a
+term-premium bet. It is also not how bank ALM works: treasuries use the forward curve as
+the baseline and use scenarios only to measure risk. Moreover, it is well established in
+the literature that yield-curve forecasts rarely beat the random walk.
 
-**修正**：
-- F1 必须报告与 RW、远期曲线的对比。
-- 主方案中，目标函数用远期曲线（或 RW），F1 只提供**分布**，用于 CVaR 约束和压力情景。
-- “用 F1 的中心预测”作为策略 M3 来比较。如果 XGBoost 跑不赢 RW，这本身就是一个可报告的结论，不算失败。
+**Fix:**
 
-### 4.2 【严重】截图里的面板回归无法预测 USB 2026 年的存款水平
+- F1 must report comparisons against the RW and the forward curve.
+- In the main design, the objective uses the forward curve (or RW). F1 supplies only the
+  **distribution**, for the CVaR constraint and stress scenarios.
+- "Use F1's central forecast" is compared as strategy M3. If XGBoost cannot beat the RW, that
+  is itself a reportable result, not a failure.
 
-带时间固定效应 γ_t 时，β 识别的只是“暴露不同的银行对同一冲击反应的**差异**”。Δr_t 的主效应被 γ_t 吸收了，模型无法回答“利率按这条路径走，USB 的存款会变多少”。截图里的规格适合做因果识别，但不适合做预测。
+### 4.2 [Severe] The panel regression in the screenshot cannot forecast USB's 2026 deposit level
 
-**修正**：
-- 去掉 γ_t，用宏观变量 M_t 和 Δr_t 的主效应代替。
-- 截图里的原规格保留为辅助分析，用来说明“USB 的暴露特征在同业里处于什么位置”。
+With time fixed effects γ_t, β identifies only the **difference** in how banks with different
+exposures react to the same shock. The main effect of Δr_t is absorbed by γ_t. The model
+therefore cannot answer "if rates follow this path, how much will USB's deposits change?".
+The screenshot's specification suits causal identification, not forecasting.
 
-### 4.3 【严重】预测值可能根本不影响决策
+**Fix:**
 
-如果约束要求对所有情景都成立，最坏的压力情景就会决定一切，F2 的中心预测对配置没有任何影响，整个预测模块就成了摆设。季度存款的正常波动通常也远小于 LCR 压力流出。
+- Drop γ_t and use the macro variables M_t and the main effect of Δr_t instead.
+- Keep the original specification as an auxiliary analysis that shows where USB's exposures
+  sit among its peers.
 
-**修正**：
-- F2 预测**分位数**而不是均值。
-- 约束改为 CVaR 或机会约束（见 4.8）。
-- 论文里专门画一张图，说明 F2 的预测通过哪条路径改变了哪个决策。如果它确实不起作用，就如实报告。
+### 4.3 [Severe] The forecasts might not affect decisions at all
 
-### 4.4 【严重】2026 年样本外的样本量与“干净度”
+If a constraint must hold in every scenario, the worst stress scenario decides everything.
+F2's central forecast then has no effect on the allocation, and the forecasting module
+becomes decoration. Normal quarterly deposit fluctuations are also usually far smaller than
+LCR stress outflows.
 
-- **样本量**：截至今天，2026 年只有 1Q–3Q 的 Call Report（4Q26 要到 2027 年 1 月底才会发布），策略回测的样本外只有 **3 个季度决策点**，不能据此宣称某个策略“显著更好”。F1 的样本外可以用月度数据，2026 年有约 11 个点，好一些但也有限。
-- **干净度**：原论文已经用 2026 年数据做过回放，团队看过结果，D1、D2 等决策都是看完之后做的（原项目也有 `holdout_check.md`）。因此 2026 年**不是严格意义上的盲测**。
-- **修正**：
-  - 论文中明确写“伪样本外”。
-  - 模型、超参数和策略规则只用 2025 年底之前的数据确定，并把这个冻结点记录在一个文件里（commit 或哈希），作为承诺。
-  - 2022–23 年作为开发期，可以用来调参。
+**Fix:**
 
-### 4.5 【中】“缓冲规模”和“应急融资”其实是同一个杠杆
+- F2 forecasts **quantiles**, not the mean.
+- Constraints become CVaR or chance constraints (see 4.8).
+- The paper includes a figure showing through which channel F2 changes which decision. If it
+  really has no effect, report that honestly.
 
-贷款和存款外生时，缓冲规模的唯一来源就是借款。而借钱持有准备金的收益是 IORB 减去借款成本，通常为负。所以优化器总会选择“刚好满足约束”，结果几乎是事先就知道的。
+### 4.4 [Severe] Sample size and "cleanliness" of the 2026 out-of-sample period
 
-**修正**：
-- 把“已动用借款”和“预备未动用额度”分开。后者的成本只是承诺费和抵押品的机会成本，它影响生存天数，但不影响 LCR。业界真实的权衡就在这里。
-- 在论文里直接写明“边际借款成本 > 边际流动性收益”的条件。
+- **Sample size.** As of today, only the 2026 Q1–Q3 Call Reports exist; 4Q26 will not be
+  published until the end of January 2027. The strategy backtest therefore has only
+  **3 quarterly decision points** out of sample, too few to claim that any strategy is
+  "significantly better". F1 can use monthly data, about 11 points in 2026: better, but still
+  limited.
+- **Cleanliness.** The original paper already replayed 2026 data, and the team saw the
+  results. Decisions D1, D2 and others were made after seeing them (the original project also
+  has `holdout_check.md`). 2026 is therefore **not a blind test in the strict sense**.
+- **Fix:**
+  - State "pseudo-out-of-sample" explicitly in the paper.
+  - Fix models, hyperparameters and strategy rules using only data up to end-2025, and record
+    the freeze point in a file (commit or hash) as a commitment.
+  - 2022–23 is the development period and may be used for tuning.
 
-### 4.6 【中】现金方程 C_{t+1} = C_t + S_t − D_t 不完整
+### 4.5 [Medium] "Buffer size" and "contingent funding" are really the same lever
 
-方程漏掉了借款、买入证券、到期、利息收支、税和分红，按这个写法 A = L + E 会对不上。修正后的完整方程见 C1。资产负债表恒等式改为**由代码断言**，而不是假设它成立。
+With loans and deposits exogenous, borrowing is the only source of buffer size. The return
+on borrowing to hold reserves is IORB minus the borrowing cost, which is usually negative.
+The optimiser will therefore always choose to "just meet the constraint", so the result is
+known in advance.
 
-### 4.7 【中】目标函数混用了经济口径和会计口径
+**Fix:**
 
-“利息收入 + 市值变动”是经济口径。而 HTM 不按市值计、AFS 的变动进 AOCI，银行实际看的是会计 NII 和 CET1。
+- Separate drawn borrowing from pre-positioned undrawn capacity. The latter costs only a
+  commitment fee plus the opportunity cost of collateral. It affects survival days but not
+  the LCR, and that is where the real industry trade-off lies.
+- State in the paper the condition "marginal borrowing cost > marginal liquidity benefit".
 
-**修正**：目标函数只用经济总回报，会计指标全部作为约束。卖出时不重复计算损失。
+### 4.6 [Medium] The cash equation C_{t+1} = C_t + S_t − D_t is incomplete
 
-### 4.8 【中】“对所有 t、s 都成立”的约束在原论文里就已经不可行
+The equation omits borrowing, purchases, maturities, interest, taxes and dividends; written
+this way, A = L + E would not balance. The corrected full equations are in C1. The
+balance-sheet identity is **asserted in code** rather than assumed.
 
-原论文发现，压力覆盖率阈值设为 100% 时，保留现有债券的方案全部不可行（D1）。情景越多，“对所有 s 都成立”越容易无解，或者被少数极端路径主导。
+### 4.7 [Medium] The objective mixes economic and accounting measures
 
-**修正**：改为 CVaR_95% 或 95% 机会约束。不可行时报告最小违反量，而不是直接报错。
+"Interest income + market-value change" is an economic measure. But HTM is not marked to
+market and AFS changes go to AOCI; what banks actually watch is accounting NII and CET1.
 
-### 4.9 【中】数据前视与频率不一致
+**Fix:** the objective uses total economic return only, and all accounting metrics are
+constraints. Losses are not double counted on sale.
 
-- Call Report 在季度结束后约 30 天才发布，季度 t 的决策只能用 t−1 季度的财报。
-- 宏观数据有发布滞后和修订，必须按当时可得的版本使用。
-- 利率是日度 / 月度数据，财报是季度数据，统一以**季度为决策频率**，F1 在内部用月度。
+### 4.8 [Medium] "For all t, s" was already infeasible in the original paper
 
-### 4.10 【中】同业数据迁移到 USB 的问题
+The original paper found that with a 100% stress-coverage threshold, every option that keeps
+the existing bonds is infeasible (D1). The more scenarios there are, the more likely "for all
+s" has no solution, or is dominated by a few extreme paths.
 
-- 同业样本需要**事先写明的筛选规则**，避免挑选样本。
-- USB 自身的 α_i 用 USB 历史数据估计。迁移效果单独验证：在 2022–23 年，用“不含 USB 训练”的模型预测 USB，再与 USB 实际值比较。
-- 样本期内存在结构断点（2010–21 年零利率时代和 2022 年后的升息周期），需要加时期虚拟变量，或者只用 2015 年以后的数据。
+**Fix:** use CVaR_95% or a 95% chance constraint. When infeasible, report the minimum
+violation instead of failing.
 
-### 4.11 【低】策略 M2 和 M3 可能看不出差别
+### 4.9 [Medium] Look-ahead and mismatched frequencies
 
-如果约束主要由压力情景决定，F1 的预测差异传导到配置上会很小。应把这一点事先写成假设：“预测更准，未必带来决策更好。”有差别和没差别都是结论。
+- Call Reports are published about 30 days after quarter end, so a decision in quarter t can
+  only use the filings of quarter t−1.
+- Macro data have release lags and revisions and must be used in their vintage at the time.
+- Rates are daily/monthly and filings quarterly. The **decision frequency is quarterly**;
+  F1 runs monthly internally.
 
-### 4.12 【低】未建模的部分要写进局限性
+### 4.10 [Medium] Transferring peer data to USB
 
-利率互换对冲（USB 没有充分披露）、MBS 提前还款、贷款信用损失，以及存款利率 beta（如果不单独建模）。
+- The peer sample needs **pre-specified selection rules** to avoid cherry-picking.
+- USB's own α_i is estimated from USB history. Transfer is validated separately: in 2022–23,
+  forecast USB with a model trained without USB and compare with USB's actuals.
+- The sample has structural breaks (the 2010–21 zero-rate era and the post-2022 hiking cycle).
+  Add period dummies or use only post-2015 data.
 
-## 5. 评估设计
+### 4.11 [Low] Strategies M2 and M3 may look the same
 
-**第一层，预测回测（滚动、扩展窗口）**
+If the constraints are driven mainly by stress scenarios, differences in F1 forecasts will
+barely reach the allocation. Write this down in advance as a hypothesis: "better forecasts do
+not necessarily mean better decisions". Either outcome is a result.
 
-| 模块 | 对比模型 | 指标 | 开发期 | 留出期 |
+### 4.12 [Low] Unmodelled parts go into the limitations
+
+Interest-rate swap hedges (not fully disclosed by USB), MBS prepayment, loan credit losses,
+and deposit-rate betas (if not modelled separately).
+
+## 5. Evaluation design
+
+**Layer 1: forecast backtests (rolling, expanding window)**
+
+| Module | Models compared | Metrics | Development | Holdout |
 |---|---|---|---|---|
-| F1 | RW、远期曲线、VAR、XGBoost | 各期限的 MAE、RMSE，区间覆盖率，Diebold–Mariano 检验 | 2015–2025 月度 | 2026 月度 |
-| F2 | 历史均值、面板 OLS、分位数回归、分位数 XGBoost | MAE、分位数损失（pinball loss）、下尾覆盖率 | 2015–2025 季度 | 1Q–3Q26 |
+| F1 | RW, forward curve, VAR, XGBoost | MAE and RMSE by maturity, interval coverage, Diebold–Mariano test | 2015–2025 monthly | 2026 monthly |
+| F2 | Historical mean, panel OLS, quantile regression, quantile XGBoost | MAE, pinball (quantile) loss, lower-tail coverage | 2015–2025 quarterly | 1Q–3Q26 |
 
-**第二层，策略回测（2022–23 开发，2026 留出）**
+**Layer 2: strategy backtests (2022–23 development, 2026 holdout)**
 
-| 策略 | 利率输入 | 配置方法 |
+| Strategy | Rate input | Allocation method |
 |---|---|---|
-| M0 银行基准 | 无 | USB 报告的配置 |
-| M1 静态优化 | 固定曲线 + 压力情景 | 原论文 LP，冻结于 2025-12-31 |
-| M2 传统预测 | VAR（分布）+ 远期（中心） | 滚动优化 |
-| M3 ML 预测 | XGBoost（分布和中心） | 滚动优化 |
+| M0 bank benchmark | None | USB's reported allocation |
+| M1 static optimisation | Fixed curve + stress scenarios | Original paper's LP, frozen at 2025-12-31 |
+| M2 classical forecast | VAR (distribution) + forward (centre) | Rolling optimisation |
+| M3 ML forecast | XGBoost (distribution and centre) | Rolling optimisation |
 
-在相同的实际市场路径和相同的需求情景下，比较：总回报、NII、最低覆盖率、流动性缺口、交易成本、最大可承受流出 m*、CET1 最低点。
+All strategies face the same realised market path and the same demand scenarios. They are
+compared on:
 
-**注意**：实际市场路径下的回报是真实回测；但流动性表现是**在假设提款情景下**得出的，属于条件压力测试。论文中要分开表述。
+- returns: total return, NII, trading cost;
+- liquidity: minimum coverage ratio, liquidity gap, maximum survivable outflow m*;
+- capital: minimum CET1.
 
-## 6. 日程（倒排到 12 月 21 日）
+**Note:** returns under the realised market path are a genuine backtest. Liquidity
+performance, however, is obtained **under assumed withdrawal scenarios**, which makes it a
+conditional stress test. The paper must state the two separately.
 
-| 日期 | 内容 |
+## 6. Schedule (working back from December 21)
+
+| Date | Work |
 |---|---|
-| 12/10–11 | 定稿本设计；写实施计划；下载数据（FFIEC Call Report 批量数据、国债曲线、FRED）；**冻结 2025 年底**这个切分点 |
-| 12/12–13 | F1：Nelson–Siegel 因子，RW / VAR / XGBoost，滚动回测 |
-| 12/13–14 | F2：同业面板、分位数模型、迁移验证 |
-| 12/15–16 | C1：存量-流量引擎 + 恒等式测试；接入原论文模块 |
-| 12/16–17 | C2：CVaR-LP + 滚动；策略回测 M0–M3 |
-| 12/18 | 2026 留出期评估（只跑一次） |
-| 12/19–21 | 论文重写、图表、提交 |
+| 12/10–11 | Finalise this design; write the implementation plan; download data (FFIEC Call Report bulk data, Treasury curve, FRED); **freeze the end-2025** split point |
+| 12/12–13 | F1: Nelson–Siegel factors, RW / VAR / XGBoost, rolling backtest |
+| 12/13–14 | F2: peer panel, quantile models, transfer validation |
+| 12/15–16 | C1: stock-flow engine + identity tests; connect the original paper's modules |
+| 12/16–17 | C2: CVaR-LP + rolling; strategy backtests M0–M3 |
+| 12/18 | 2026 holdout evaluation (run once) |
+| 12/19–21 | Rewrite the paper, figures, submission |
 
-**削减顺序**（时间不够时从上往下砍）：
-1. 分位数 XGBoost（F2 只保留分位数回归）
-2. 预备融资额度变量
-3. 同业面板缩小到约 20 家大型银行
-4. F1 的 XGBoost（只保留 RW 对 VAR）
+**What to cut first** if time runs short (cut from the top down):
 
-## 7. 作者的决定（团队可改）
+1. Quantile XGBoost (F2 keeps only quantile regression).
+2. The pre-positioned funding capacity variable.
+3. Shrink the peer panel to about 20 large banks.
+4. XGBoost in F1 (keep only RW vs VAR).
 
-- F1 采用 Nelson–Siegel 因子预测；主方案的目标函数使用远期曲线（4.1）。
-- F2 不使用时间固定效应，截图里的原规格作为辅助分析（4.2）。
-- 约束采用 CVaR_95%（4.8）。
-- 2026 年按“伪样本外”表述，冻结点设在 2025-12-31（4.4）。
-- 决策频率为季度（4.9）。
+## 7. Author's decisions (the team may change them)
 
-## 8. 留给实现者决定
+- F1 forecasts Nelson–Siegel factors; the main design's objective uses the forward curve (4.1).
+- F2 has no time fixed effects; the screenshot's original specification is an auxiliary
+  analysis (4.2).
+- Constraints use CVaR_95% (4.8).
+- 2026 is described as "pseudo-out-of-sample", with the freeze point at 2025-12-31 (4.4).
+- The decision frequency is quarterly (4.9).
 
-- 同业样本的具体资产门槛。
-- bootstrap 的块长度。
-- XGBoost 的超参数网格（只在开发期调）。
-- 代码组织，建议新增 `forecast_rates.py`、`forecast_deposits.py`、`bs_engine.py`、`optimizer_dynamic.py`、`backtest.py`。
-- 图表样式。
+## 8. Left to the implementer
+
+- The exact asset threshold for the peer sample.
+- The bootstrap block length.
+- The XGBoost hyperparameter grid (tuned on the development period only).
+- Code organisation. Suggested new files: `forecast_rates.py`, `forecast_deposits.py`,
+  `bs_engine.py`, `optimizer_dynamic.py`, `backtest.py`.
+- Figure style.

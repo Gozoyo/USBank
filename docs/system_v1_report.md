@@ -1,94 +1,133 @@
-# 系统 v1：F1 + F2 → C1 → C2 → 两层回测
+# System v1: F1 + F2 → C1 → C2 → two-layer backtest
 
-日期：2026-12-11 · 状态：第一版，全流程跑通。参数是作者事先设定的，未调参。
+Date: 2026-12-11 · Status: first version, end-to-end pipeline running. Parameters were set
+by the authors in advance; nothing is tuned.
 
 ```
-F1 利率曲线预测 ──┐
-                   ├─→ 情景（利率 × 存款） ─→ C2 CVaR-LP（每季度滚动） ─→ C1 资产负债表引擎 ─→ 回测
-F2 流动性需求预测 ─┘
+F1 yield-curve forecast ----+
+                            +-> scenarios (rates x deposits) -> C2 CVaR-LP (rolling quarterly) -> C1 balance-sheet engine -> backtest
+F2 liquidity-demand forecast+
 ```
 
-## 1. F1 利率曲线预测（`src/f1_rates.py`）
+## 1. F1 yield-curve forecast (`src/f1_rates.py`)
 
-- **数据**：FRED 国债固定期限收益率，1 个月到 30 年共 11 个期限，取月末值，2002 年起。
-- **方法**：每月用 Nelson–Siegel 三因子（水平、斜率、曲率）拟合收益率曲线，λ = 0.0609（Diebold–Li 设定）。对因子做 1 个月和 3 个月的预测，比较四种方法：
-  - 随机游走（RW）；
-  - 当前曲线隐含的远期曲线（FWD）；
-  - VAR(1)；
-  - XGBoost：用因子变化、宏观变量预测因子变化。宏观变量包括联邦基金利率、VIX、按发布滞后一个月处理的 CPI 和失业率，以及油价。
-- **验证**：按月滚动。开发期的目标月份为 2010-01 到 2025-12；留出期的模型冻结在 2025-12，目标月份为 2026 年 1–11 月，只运行一次。
+- **Data:** FRED constant-maturity Treasury yields, 11 maturities from 1 month to 30 years,
+  month-end values, from 2002.
+- **Method:** each month the yield curve is fitted with the three Nelson–Siegel factors
+  (level, slope, curvature), λ = 0.0609 (Diebold–Li setting). The factors are forecast 1 and
+  3 months ahead with four methods:
+  - random walk (RW);
+  - the forward curve implied by today's curve (FWD);
+  - VAR(1);
+  - XGBoost, which predicts factor changes from factor changes and macro variables. The macro
+    variables are the fed funds rate, VIX, CPI and unemployment (both lagged one month for
+    release), and the oil price.
+- **Validation:** monthly rolling.
+  - Development: target months 2010-01 to 2025-12.
+  - Holdout: models frozen at 2025-12, target months January–November 2026, run once.
 
-**结果（RMSE，单位 bp；DM t 值大于 0 表示比 RW 差）**
+**Results** (RMSE in bp; a DM t-value above 0 means worse than RW):
 
-| h | 模型 | 开发期平均 RMSE | DM t（对 RW） | 2026 平均 RMSE |
+| h | Model | Development avg RMSE | DM t (vs RW) | 2026 avg RMSE |
 |---|---|---|---|---|
-| 3 个月 | RW | 42.2 | — | 35.3 |
-| 3 个月 | FWD | **41.6** | −0.4 | **34.0** |
-| 3 个月 | VAR | 42.7 | 0.4 | 42.3 |
-| 3 个月 | XGB | 50.2 | **3.9** | 43.4 |
-| 1 个月 | RW | **23.0** | — | **24.7** |
-| 1 个月 | XGB | 29.1 | **6.4** | 25.6 |
+| 3 months | RW | 42.2 | — | 35.3 |
+| 3 months | FWD | **41.6** | −0.4 | **34.0** |
+| 3 months | VAR | 42.7 | 0.4 | 42.3 |
+| 3 months | XGB | 50.2 | **3.9** | 43.4 |
+| 1 month | RW | **23.0** | — | **24.7** |
+| 1 month | XGB | 29.1 | **6.4** | 25.6 |
 
-**结论**：没有模型显著跑赢随机游走；XGBoost 显著更差。这与利率预测文献的普遍结论一致（例如 Diebold & Li 2006；Duffee 2013, *Handbook of Economic Forecasting*），**引用前请核对原文**。这也支持了设计文档 4.1 的判断：利率的中心预测不应该成为优化器押注的依据。
+**Conclusion.**
 
-## 2. F2 流动性需求预测
+- No model significantly beats the random walk, and XGBoost is significantly worse.
+- This matches the general finding of the rate-forecasting literature (e.g. Diebold & Li
+  2006; Duffee 2013, *Handbook of Economic Forecasting*). **Check the originals before
+  citing.**
+- It also supports design-document point 4.1: the central rate forecast should not be
+  something the optimiser bets on.
 
-见 [f2_experiment_report.md](f2_experiment_report.md)。回测中使用的是同业全局线性分位数模型（GL）给出的、未经收缩的 USB 存款增长 5%、10%、50% 分位数，据此抽样得到存款流失情景。
+## 2. F2 liquidity-demand forecast
 
-## 3. C1 资产负债表引擎（`src/alm.py`、`src/backtest.py`）
+See [f2_experiment_report.md](f2_experiment_report.md). The backtest uses the unshrunk 5%,
+10% and 50% quantiles of USB deposit growth from the global peer linear quantile model (GL).
+Deposit-outflow scenarios are sampled from these quantiles.
 
-数据为 USBNA 的 Call Report，单位：十亿美元。
+## 3. C1 balance-sheet engine (`src/alm.py`, `src/backtest.py`)
+
+Data: USBNA Call Report, in $bn.
 
 ```
-资产 = 流动性池（现金 + AFS，决策变量） + HTM + 贷款 + 其他资产（外生，用实际值）
-负债 = 存款（外生，用实际值） + 借款（决策变量） + 其他负债（外生）
-NF   = 存款 + 其他负债 − HTM − 贷款 − 其他资产          （外生的净融资）
-池   = NF + 借款 + 权益                                  （恒等式 A = L + E）
-权益_{t+1} = 权益_t + [实际权益变动 − (1−税率)·基准池损益] + (1−税率)·本策略池损益
+Assets      = liquidity pool (cash + AFS, decided) + HTM + loans + other assets (exogenous, actual)
+Liabilities = deposits (exogenous, actual) + borrowing (decided) + other liabilities (exogenous)
+NF          = deposits + other liabilities − HTM − loans − other assets   (exogenous net funding)
+Pool        = NF + borrowing + equity                                  (identity A = L + E)
+Equity_{t+1} = Equity_t + [actual equity change − (1−tax)·benchmark pool P&L] + (1−tax)·this strategy's pool P&L
 ```
 
-- **流动性池分四档**：准备金、3 个月 T-bill、2 年期、5 年期，均为固定期限滚动持有。季度收益 = 票息 − 久期 × Δy + ½ 凸性 × Δy²。准备金利率在 2021 年 7 月后用 IORB，之前用联邦基金利率。
-- **LCR 代理指标**：每季度用 USB 实际披露的 HQLA 和 NCO 校准（2022Q3 起；2023Q3、2023Q4 缺失，用线性插值），使 M0 的代理 LCR 正好等于披露值。
-- **测试**（`tests/test_alm.py`，4 项全部通过）：
-  - 恒等式有缺口时会报错；
-  - 收益的符号正确；
-  - LP 的解满足池恒等式、LCR 和损失上限；
-  - **M0 每季度的权益与 USB 实际权益逐季相等**，可以作为存量-流量一致性的检验。
+- **The liquidity pool has four buckets:** reserves, 3-month T-bills, 2-year and 5-year
+  notes, all held as constant-maturity rolling positions.
+  - Quarterly return = coupon − duration × Δy + ½ convexity × Δy².
+  - Reserve rate: IORB from July 2021, the fed funds rate before that.
+- **LCR proxy:** calibrated each quarter to USB's actual disclosed HQLA and NCO, so that M0's
+  proxy LCR equals the disclosed value exactly. Calibration starts in 2022Q3; 2023Q3 and
+  2023Q4 are missing and linearly interpolated.
+- **Tests** (`tests/test_alm.py`, all 4 pass):
+  - an identity gap raises an error;
+  - returns have the correct signs;
+  - the LP solution satisfies the pool identity, the LCR and the loss cap;
+  - **M0's equity equals USB's actual equity quarter by quarter**, a check of stock-flow
+    consistency.
 
-## 4. C2 优化器（`src/alm.py::solve`）
+## 4. C2 optimiser (`src/alm.py::solve`)
 
-每季度求解一个线性规划（HiGHS）。
+A linear program (HiGHS) is solved each quarter.
 
-**决策变量**：四档持仓、有担保借款 b（不超过资产的 10%）、预备未动用的融资额度 k（不超过资产的 10%）、买卖量，以及 CVaR 的辅助变量。
+**Decision variables:**
 
-**目标函数**（季度经济总回报）：
+- the four bucket holdings;
+- secured borrowing b (≤ 10% of assets);
+- pre-positioned undrawn funding capacity k (≤ 10% of assets);
+- trade volumes;
+- auxiliary CVaR variables.
 
-max E[池收益] − (FF + 30bp)·b − 10bp·k − 交易成本
+**Objective** (quarterly total economic return):
 
-**约束**：
-- 池恒等式；
-- LCR ≥ 100%；
-- +200bp 冲击下的池损失 ≤ 4% 权益；
-- 单季交易量 ≤ 池的 25%；
-- **CVaR₉₅（压力需求 − 可变现价值）≤ 0**：
-  - 压力需求 = F2 情景给出的存款流失 + 50% × 监管 NCO；
-  - 可变现价值按情景利率上升后的市值计算，扣除出售折价，再加上 70% 的 k。
+max E[pool return] − (FF + 30bp)·b − 10bp·k − trading cost
 
-**约束放松顺序**（从软到硬）：先放开交易上限，再暂时允许损失上限维持当前水平，然后去掉 CVaR，最后才去掉 LCR。开发期没有发生任何放松；2026 年第一季度只放开了交易上限，因为起点时 USB 的 5 年期持仓已经超过损失上限。
+**Constraints:**
 
-## 5. 策略回测（第二层）
+- pool identity;
+- LCR ≥ 100%;
+- pool loss under a +200bp shock ≤ 4% of equity;
+- trades per quarter ≤ 25% of the pool;
+- **CVaR₉₅(stressed demand − liquidation value) ≤ 0**, where:
+  - stressed demand = deposit outflow from the F2 scenarios + 50% × regulatory NCO;
+  - liquidation value = market value after the scenario's rate rise, minus a sale discount,
+    plus 70% of k.
 
-| 策略 | 利率输入 | 方法 |
+**Relaxation order** (softest first):
+
+1. the trade limit is lifted;
+2. the loss cap is allowed to stay at its current level for now;
+3. the CVaR constraint is dropped;
+4. only last is the LCR dropped.
+
+No relaxation occurred in the development period. In 2026Q1 only the trade limit was lifted,
+because at the start USB's 5-year holdings already exceeded the loss cap.
+
+## 5. Strategy backtest (layer 2)
+
+| Strategy | Rate input | Method |
 |---|---|---|
-| M0 银行基准 | 无 | 实际的现金、AFS 和借款（AFS 按 1/3 两年期、2/3 五年期拆分） |
-| M1 静态 | 固定 ±200bp | 在第一个决策季度求解一次，之后持有不变的权重 |
-| M2 | VAR 的中心预测 + VAR 历史误差情景 | 滚动优化 |
-| M3 | XGBoost 的中心预测 + XGBoost 历史误差情景 | 滚动优化 |
-| M4（作者推荐） | 远期曲线中心 + 随机游走误差情景 | 滚动优化 |
+| M0 bank benchmark | None | Actual cash, AFS and borrowing (AFS split 1/3 two-year, 2/3 five-year) |
+| M1 static | Fixed ±200bp | Solved once at the first decision quarter, then weights held |
+| M2 | VAR centre + VAR historical-error scenarios | Rolling optimisation |
+| M3 | XGBoost centre + XGBoost historical-error scenarios | Rolling optimisation |
+| M4 (authors' recommendation) | Forward-curve centre + random-walk error scenarios | Rolling optimisation |
 
-### 5.1 开发期（决策季度 2022Q3–2025Q3，共 13 个季度）
+### 5.1 Development period (decision quarters 2022Q3–2025Q3, 13 quarters)
 
-| 策略 | 累计池损益（十亿美元） | 季度损益波动 | 最差季度 | 最低 LCR | 最低 m* | 平均借款 | 平均预备额度 | 平均久期 |
+| Strategy | Cum pool P&L ($bn) | Quarterly P&L vol | Worst quarter | Min LCR | Min m* | Avg borrowing | Avg pre-positioned capacity | Avg duration |
 |---|---|---|---|---|---|---|---|---|
 | M0 | 14.14 | 1.41 | −1.25 | 1.07 | **0.88** | 43.1 | 0 | 2.07 |
 | M1 | 14.46 | 0.68 | +0.10 | **0.80** | 0.56 | 18.1 | 2.7 | 0.99 |
@@ -96,11 +135,12 @@ max E[池收益] − (FF + 30bp)·b − 10bp·k − 交易成本
 | M3 | **15.02** | 0.69 | −0.04 | 1.00 | 0.73 | 33.0 | 5.9 | 0.90 |
 | M4 | 14.99 | 0.67 | −0.12 | 1.00 | 0.73 | 36.0 | 5.6 | 0.67 |
 
-（m* = 在 +200bp 和出售折价之后，流动性池能覆盖多少倍的 30 天监管净流出。）
+(m* = how many times the liquidity pool, after +200bp and sale discounts, covers the 30-day
+regulatory net outflow.)
 
-### 5.2 2026 留出期（决策季度 2025Q4–2026Q2，共 3 个季度，冻结后只运行一次）
+### 5.2 2026 holdout (decision quarters 2025Q4–2026Q2, 3 quarters, run once after freezing)
 
-| 策略 | 累计池损益 | 最差季度 | 最低 LCR | 平均久期 |
+| Strategy | Cum pool P&L | Worst quarter | Min LCR | Avg duration |
 |---|---|---|---|---|
 | M0 | −1.91 | −1.91 | 1.07 | 2.34 |
 | M1 | 0.64 | −0.37 | **0.86** | 1.06 |
@@ -108,36 +148,65 @@ max E[池收益] − (FF + 30bp)·b − 10bp·k − 交易成本
 | M3 | 0.62 | −0.41 | 1.00 | 1.02 |
 | M4 | **2.33** | +0.75 | 1.00 | 0.24 |
 
-### 5.3 敏感性分析（开发期，`results/bt_summary_dev_*.csv`）
+### 5.3 Sensitivity analysis (development period, `results/bt_summary_dev_*.csv`)
 
-| 设定 | M2 | M3 | M4 | 优化策略的平均预备额度 |
+| Setting | M2 | M3 | M4 | Optimised strategies' avg pre-positioned capacity |
 |---|---|---|---|---|
-| 基准（压力叠加 50%，损失上限 4%） | 14.27 | **15.02** | 14.99 | 5–6 |
-| 压力叠加 100% | 14.25 | 14.65 | **14.94** | **26–34** |
-| 损失上限 8% | **15.49** | 15.13 | 14.87 | 3–5 |
-| 两者都改 | 14.31 | **14.62** | 14.45 | 25–28 |
+| Base (stress overlay 50%, loss cap 4%) | 14.27 | **15.02** | 14.99 | 5–6 |
+| Stress overlay 100% | 14.25 | 14.65 | **14.94** | **26–34** |
+| Loss cap 8% | **15.49** | 15.13 | 14.87 | 3–5 |
+| Both changed | 14.31 | **14.62** | 14.45 | 25–28 |
 
-## 6. 我们能说什么、不能说什么
+## 6. What we can and cannot say
 
-1. **滚动优化相对银行基准的价值在于风险，而不在于收益。** 累计收益相近（14.3–15.0 对 14.1），但季度损益波动减少了一半以上（0.57–0.69 对 1.41），最差季度从 −1.25 改善到 −0.15 至 −0.04。
-2. **静态 LP 一旦冻结就会违反 LCR**（开发期最低 0.80，2026 年最低 0.86），原因是资产负债表在变化，而权重没有随之调整。**这正是需要“动态”的直接证据**，也说明原论文冻结在 2025 年底的配置有局限。
-3. **利率预测选哪个模型并不稳健地影响决策。** M2、M3、M4 之间的差距在 0.8 十亿美元以内，排序随参数设定而变化，再加上 F1 中没有模型跑赢随机游走，因此不能声称 “ML 预测改善了决策”。这与设计文档 4.11 的预判一致，本身就是一个结论。
-4. **优化器会用压力流动性去换收益**：优化策略的 m* 是 0.73，低于基准的 0.88，因为它们借款更少。压力定义一旦收紧（叠加 100%），优化器就转而大量使用**预备未动用的融资额度**（26–34 十亿美元），而不是持有更多资产。这就是设计里“已动用借款与预备额度之间的取舍”，也说明**压力情景的定义是治理层的决定**。
-5. **2026 年 M4 的领先主要来自短久期正好碰上利率上升**（平均久期 0.24），只有 3 个季度，不能当作能力的证据。
+1. **Rolling optimisation adds value over the bank benchmark through risk, not return.**
+   Cumulative returns are similar (14.3–15.0 vs 14.1). Quarterly P&L volatility, however, is
+   cut by more than half (0.57–0.69 vs 1.41), and the worst quarter improves from −1.25 to
+   between −0.15 and −0.04.
+2. **A static LP violates the LCR once frozen.** Its minimum LCR is 0.80 in development and
+   0.86 in 2026, because the balance sheet changes while the weights do not. **This is
+   direct evidence that the dynamic version is needed.** It also shows the limitation of the
+   original paper's allocation frozen at end-2025.
+3. **The choice of rate-forecast model does not robustly affect decisions.**
+   - M2, M3 and M4 are within $0.8bn of one another, and their ranking changes with the
+     settings.
+   - No F1 model beats the random walk.
+   - We therefore cannot claim that "ML forecasts improve decisions". This matches
+     design-document point 4.11's prediction, and is a result in itself.
+4. **The optimiser trades stressed liquidity for return.**
+   - The optimised strategies have m* of 0.73, below the benchmark's 0.88, because they
+     borrow less.
+   - When the stress definition is tightened (100% overlay), the optimiser turns to
+     **pre-positioned undrawn funding capacity** ($26–34bn) rather than holding more assets.
+   - This is the design's trade-off between drawn borrowing and pre-positioned capacity. It
+     also shows that **defining the stress scenario is a governance decision**.
+5. **M4's lead in 2026 comes mainly from short duration coinciding with rising rates**
+   (average duration 0.24). With only 3 quarters, it is not evidence of skill.
 
-## 7. 局限
+## 7. Limitations
 
-- 收益口径是经济总回报（AFS 按市值），不是会计 NII；CET1 的口径没有单独计算。
-- M0 中 AFS 的期限拆分是假设；所有资产都按 Level 1 处理；各策略的 NCO 相同，因为存款是外生的。
-- 某季度的 LCR 披露大约在季末 45 天后才公开，回测中把它当作季末已知。
-- 情景只用了一个随机种子（583）；还没做多种子检验。
-- 利率冲击用的是平行移动加分档久期，没有考虑 MBS 的凸性和提前还款。
-- 2026 年只有 3 个季度，而且团队事先看过这段数据（伪样本外）。
+- Returns are total economic return (AFS marked to market), not accounting NII; CET1 is not
+  computed separately.
+- Other simplifications:
+  - the maturity split of AFS in M0 is an assumption;
+  - all assets are treated as Level 1;
+  - NCO is the same for all strategies, because deposits are exogenous.
+- A quarter's LCR disclosure becomes public about 45 days after quarter end, but the backtest
+  treats it as known at quarter end.
+- Scenarios use a single random seed (583); multi-seed checks are not done yet.
+- Rate shocks use parallel shifts with bucket durations; MBS convexity and prepayment are not
+  modelled.
+- 2026 has only 3 quarters, and the team had seen these data beforehand
+  (pseudo-out-of-sample).
 
-## 8. 下一步（建议）
+## 8. Next steps (suggested)
 
-1. 多随机种子和 bootstrap 区间，用来检验第 6 节第 1、3 点的稳健性。
-2. 把 M0 的 AFS 期限拆分换成原论文的 Table 8 数据，并把 MBS 作为第五档。
-3. 加入会计口径（NII、CET1 含与不含 AOCI 两种）作为约束和报告指标。
-4. 压力需求改为按存款类型拆分，与 LCR 各行流出率对接。
-5. 论文：把第 6 节的五条结论写进结果和政策建议部分。
+1. Multiple random seeds and bootstrap intervals, to test the robustness of points 1 and 3
+   in Section 6.
+2. Replace M0's AFS maturity split with Table 8 of the original paper, and add MBS as a
+   fifth bucket.
+3. Add accounting measures (NII; CET1 with and without AOCI) as constraints and reported
+   metrics.
+4. Split stressed demand by deposit type and link it to the outflow rates of each LCR line.
+5. Paper: write the five conclusions of Section 6 into the results and policy
+   recommendations.

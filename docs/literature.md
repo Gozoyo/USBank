@@ -1,46 +1,145 @@
-# 文献笔记：存款需求预测与跨银行借数据
+# Literature notes: deposit-demand forecasting and borrowing data across banks
 
-2026-12-10 首轮检索。下面只根据检索到的摘要和页面整理，**引用前请核对全文版本**（同一篇工作论文常有多个版本，标题和日期会不同）。
+First search: 2026-12-10. These notes are based only on the abstracts and pages found.
+**Check the full text before citing**: one working paper often exists in several versions,
+with different titles and dates.
 
-## A. 存款与利率：为什么要建模负债端行为
+## A. Deposits and rates: why model liability-side behaviour
 
-- **Drechsler, Savov & Schnabl, "Banking on Deposits: Maturity Transformation without Interest Rate Risk"**（NBER w24582；JF 2021）。银行凭借存款定价权，加息时可以少提高存款利率，这种存款特许权对冲了资产端的久期风险。→ 对应我们的存款 beta，以及无息存款占比 × 利率的交互项。 https://www.nber.org/papers/w24582
-- **Drechsler, Savov, Schnabl & Wang, "Deposit franchise runs"**（2023–2025 多个版本）。加息会提高挤兑的可能性，关键在于低 beta 的未保险存款，而不仅仅是“未保险”本身；银行无法同时对冲利率风险和流动性风险。→ 对应我们的未保险占比 × 加息交互项，以及“尾部要从同业借”这一点。 https://pages.stern.nyu.edu/pschnabl/research/DSSW.pdf ；原项目 `inputs/papers/drechsler2023_depositfranchiseruns_w31138.pdf`
-- **Argyle, Iverson, Kotter, Nadauld & Palmer, "Sticky Deposits, not Depositors"**（NBER 会议稿，2024-12）。基于上千万个账户的数据：按金额加权，存款流量对利率的反应很弱。→ 解释了为什么正常时期 USB 的存款波动小、预测区间窄。 https://conference.nber.org/conf_papers/f211737/f211737.pdf
-- **Li（ECB 货币市场会议，2024）**，存款“易流失程度”（flightiness）。用工具变量估计银行层面存款流量对存款利率的敏感度，并用滚动窗口追踪其随时间的变化。 https://ecb.europa.eu/press/conferences/shared/pdf/20241107_money_markets/Li_paper.pdf
+- **Drechsler, Savov & Schnabl, "Banking on Deposits: Maturity Transformation without
+  Interest Rate Risk"** (NBER w24582; JF 2021). With deposit pricing power, banks raise
+  deposit rates by less when policy rates rise. This deposit franchise hedges the duration
+  risk of their assets.
+  → Our deposit beta, and the non-interest-bearing share × rate interaction.
+  https://www.nber.org/papers/w24582
+- **Drechsler, Savov, Schnabl & Wang, "Deposit franchise runs"** (several versions,
+  2023–2025). Rate hikes raise the likelihood of runs. What matters is low-beta uninsured
+  deposits, not "uninsured" as such. Banks cannot hedge interest-rate risk and liquidity risk
+  at the same time.
+  → Our uninsured share × hike interaction, and the point that tails must be borrowed from
+  peers.
+  https://pages.stern.nyu.edu/pschnabl/research/DSSW.pdf ; original project
+  `inputs/papers/drechsler2023_depositfranchiseruns_w31138.pdf`
+- **Argyle, Iverson, Kotter, Nadauld & Palmer, "Sticky Deposits, not Depositors"** (NBER
+  conference draft, 2024-12). Using tens of millions of accounts, they find that
+  dollar-weighted deposit flows respond only weakly to rates.
+  → Explains why USB's deposits fluctuate little in normal times and its forecast intervals
+  are narrow.
+  https://conference.nber.org/conf_papers/f211737/f211737.pdf
+- **Li (ECB money-market conference, 2024): deposit "flightiness".** Estimates the
+  sensitivity of bank-level deposit flows to deposit rates with instrumental variables, and
+  tracks how it changes over time with rolling windows.
+  https://ecb.europa.eu/press/conferences/shared/pdf/20241107_money_markets/Li_paper.pdf
 
-## B. 2023 年挤兑：同业尾部能教会我们什么
+## B. The 2023 runs: what peer tails can teach us
 
-- **Cipriani, Eisenbach & Kovner, "Tracing Bank Runs in Real Time"**（FDIC/NY Fed）。用支付数据识别出 2023 年 3 月有 22 家银行遭遇挤兑，远多于实际倒闭的两家。资本率低、未保险存款高且集中的银行更容易被挤兑。→ 支持把资本率、未保险占比作为特征，也支持用 2023Q1 做压力检验。 https://fdic.gov/center-financial-research/tracing-bank-runs-real-time.pdf
-- **Cookson et al. (2023)** 以及 NYU 工作稿：2023 年银行倒闭的那几周，大银行的存款增长快于小银行（存款从小银行流向大银行）。→ USB 作为大型银行，在压力期可能反而是存款的接收方，这是一个迁移风险：同业的尾部未必适用于 USB。 https://www.law.nyu.edu/sites/default/files/CDR%20deposits.pdf
-- **Giuliana, Panfilo & Peltonen, ESRB WP 153**：欧元区银行在加息周期中存款流量与存款利率的反应，采用双重差分设计。 https://www.esrb.europa.eu/pub/pdf/wp/esrb.wp153.en.pdf
-- **NY Fed Staff Report 1175**：存款人结构决定了银行对存款增长和利率变化的反应。 https://www.newyorkfed.org/medialibrary/media/research/staff_reports/sr1175.pdf
-- **Call Report 未保险存款披露**：资产超过 10 亿美元的银行需要按季报告未保险存款金额，即我们使用的 `DEPUNINS` 字段。
+- **Cipriani, Eisenbach & Kovner, "Tracing Bank Runs in Real Time"** (FDIC/NY Fed).
+  Payment data identify 22 banks that suffered runs in March 2023, far more than the two that
+  actually failed. Banks with low capital ratios and high, concentrated uninsured deposits
+  were more likely to be run.
+  → Supports using the capital ratio and the uninsured share as features, and using 2023Q1
+  as a stress test.
+  https://fdic.gov/center-financial-research/tracing-bank-runs-real-time.pdf
+- **Cookson et al. (2023)** and an NYU working paper. In the weeks of the 2023 failures,
+  large banks' deposits grew faster than small banks' (deposits moved from small to large
+  banks).
+  → As a large bank, USB may actually *receive* deposits in stress. This is a transfer risk:
+  peer tails may not apply to USB.
+  https://www.law.nyu.edu/sites/default/files/CDR%20deposits.pdf
+- **Giuliana, Panfilo & Peltonen, ESRB WP 153.** How euro-area banks' deposit flows and
+  deposit rates responded during the hiking cycle, using a difference-in-differences design.
+  https://www.esrb.europa.eu/pub/pdf/wp/esrb.wp153.en.pdf
+- **NY Fed Staff Report 1175.** Depositor composition determines how banks respond to
+  deposit growth and rate changes.
+  https://www.newyorkfed.org/medialibrary/media/research/staff_reports/sr1175.pdf
+- **Call Report uninsured-deposit disclosure.** Banks with assets above $1bn report
+  uninsured deposits quarterly; this is the `DEPUNINS` field we use.
 
-## C. 方法：一个全局模型对比每个序列各自的模型
+## C. Method: one global model vs a model per series
 
-- **Montero-Manso & Hyndman, "Principles and Algorithms for Forecasting Groups of Time Series: Locality and Globality"**（IJF 2021, 37(4)）。所有序列共用一个模型（全局）往往优于每个序列各建一个（局部）；全局模型的复杂度不随序列数量增长，简单的全局线性模型就很有竞争力。→ 这是“跨银行借数据”最直接的方法论依据，我们的 GL/GX 对 LOCAL 就是对这一点的检验。 https://arxiv.org/abs/2008.00444
-- 后续工作提出用聚类或局部化来改进全局模型，与我们的方案 C（相似银行加权）和方案 D（全局 + 局部修正）对应。 https://ar5iv.labs.arxiv.org/html/2012.15059
-- 分位数回归的标准参考：Koenker (2005), *Quantile Regression*, Cambridge University Press（教科书，未在本轮检索中核对）。
+- **Montero-Manso & Hyndman, "Principles and Algorithms for Forecasting Groups of Time
+  Series: Locality and Globality"** (IJF 2021, 37(4)). One model shared by all series
+  (global) often beats one model per series (local). A global model's complexity does not
+  grow with the number of series, and simple global linear models are very competitive.
+  → The most direct methodological basis for borrowing data across banks. Our GL/GX vs
+  LOCAL comparison tests exactly this.
+  https://arxiv.org/abs/2008.00444
+- Follow-up work improves global models with clustering or localisation, corresponding to
+  our option C (similarity-weighted banks) and option D (global + local correction).
+  https://ar5iv.labs.arxiv.org/html/2012.15059
+- Standard reference for quantile regression: Koenker (2005), *Quantile Regression*,
+  Cambridge University Press (textbook; not checked in this search).
 
-## D. 原项目已有的相关文献
+## D. Related literature already in the original project
 
-原项目 `final_project_risk/inputs/papers/` 中已有：Drechsler 2018/2023、Feldberg 2023（LCR 与 SVB）、Granja 2024、Hanson 2024（BPEA）、Halaj 2013（ECB，银行资产配置优化）、Feinstein 2024、Fuster 2026、Drehmann 2026（BIS）。
+The original project's `final_project_risk/inputs/papers/` already contains:
 
-## E. F1 利率：业界与文献的做法（2026-12-11 补充检索）
+- Drechsler 2018 and 2023;
+- Feldberg 2023 (LCR and SVB);
+- Granja 2024;
+- Hanson 2024 (BPEA);
+- Halaj 2013 (ECB, optimisation of bank asset allocation);
+- Feinstein 2024;
+- Fuster 2026;
+- Drehmann 2026 (BIS).
 
-- **BCBS (2016), *Interest rate risk in the banking book*（d368），Annex 2**：六个标准利率冲击情景（平行上/下、陡峭化、平坦化、短端上/下），用于计算 ΔEVE 和 ΔNII。美元冲击幅度为平行 200bp、短端 300bp、长端 150bp。2023/2024 年的修订（d578；欧盟 2024/856）改为各币种本地校准、按 25bp 取整。→ `alm.py::irrbb_scenarios`。 https://www.bis.org/bcbs/publ/d578.pdf ；https://eur-lex.europa.eu/eli/reg_del/2024/856/oj
-- **Adrian, Crump & Moench (2013), "Pricing the Term Structure with Linear Regressions"**, *Journal of Financial Economics* 110(1)。五因子无套利模型，用三步线性回归估计；纽约联储按日、按月公布期限溢价和风险中性收益率，政策分析中广泛使用。→ F1 的 TPF 模型和回测的 M5。 https://www.newyorkfed.org/research/staff_reports/sr340.html ；https://libertystreeteconomics.newyorkfed.org/2014/05/treasury-term-premia-1961-present/
-- **Christensen, Diebold & Rudebusch (2011), "The affine arbitrage-free class of Nelson–Siegel term structure models"**, *Journal of Econometrics* 164(1), 4–20。AFNS 模型，在保留 NS 载荷结构的同时施加无套利约束。本版未实现，列为可选扩展。 https://www.nber.org/papers/w13611
-- **Diebold & Li (2006)**, *Journal of Econometrics* 130：动态 NS 模型，每个因子各自做 AR(1)。→ F1 的 AR 模型（未在本轮检索中核对全文）。
-- **美联储 SEP 点阵图中位数**（FRED `FEDTARMD`）：只有年末值，每年更新 4 次；要避免前视偏差需要使用 ALFRED 的历史版本，因此本版未采用。 https://fred.stlouisfed.org/data/FEDTARMD
-- 业界 ALM：基准曲线用市场隐含的远期曲线，再叠加冲击或渐进式变动（例如 Oracle OFSAA 文档中的“基准情景 + 冲击”结构；USB 10-K Exhibit 13 Table 20）。 https://docs.oracle.com/en/industries/financial-services/ofs-analytical-applications/analytical-applications-infrastructure/812/cferg/standardized-approach-shocks.html
+## E. F1 rates: industry and academic practice (added 2026-12-11)
 
-## F. 存款渠道、银行脆弱性、对冲与流动性压力测试（2026-12-11，v4 补充）
+- **BCBS (2016), *Interest rate risk in the banking book* (d368), Annex 2.** Six
+  standardised rate shock scenarios (parallel up/down, steepener, flattener, short up/down)
+  for ΔEVE and ΔNII. USD shocks: parallel 200bp, short 300bp, long 150bp. The 2023/2024
+  revision (d578; EU 2024/856) moved to local calibration per currency, rounded to 25bp.
+  → `alm.py::irrbb_scenarios`.
+  https://www.bis.org/bcbs/publ/d578.pdf ; https://eur-lex.europa.eu/eli/reg_del/2024/856/oj
+- **Adrian, Crump & Moench (2013), "Pricing the Term Structure with Linear Regressions"**,
+  *Journal of Financial Economics* 110(1). A five-factor arbitrage-free model estimated by
+  three-step linear regressions. The New York Fed publishes daily and monthly term premia and
+  risk-neutral yields, widely used in policy analysis.
+  → F1's TPF model and the backtest's M5.
+  https://www.newyorkfed.org/research/staff_reports/sr340.html ;
+  https://libertystreeteconomics.newyorkfed.org/2014/05/treasury-term-premia-1961-present/
+- **Christensen, Diebold & Rudebusch (2011), "The affine arbitrage-free class of
+  Nelson–Siegel term structure models"**, *Journal of Econometrics* 164(1), 4–20. The AFNS
+  model imposes no-arbitrage while keeping the NS loading structure. Not implemented in this
+  version; listed as an optional extension.
+  https://www.nber.org/papers/w13611
+- **Diebold & Li (2006)**, *Journal of Econometrics* 130. A dynamic NS model with an AR(1)
+  for each factor.
+  → F1's AR model (full text not checked in this search).
+- **Fed SEP dot-plot median** (FRED `FEDTARMD`). Only year-end values, updated four times a
+  year. Avoiding look-ahead would require ALFRED vintages, so it is not used in this version.
+  https://fred.stlouisfed.org/data/FEDTARMD
+- **Industry ALM practice.** The baseline curve is the market-implied forward curve, with
+  shocks or gradual moves layered on top. Examples: the "baseline + shock" structure in
+  Oracle OFSAA documentation; USB 10-K Exhibit 13, Table 20.
+  https://docs.oracle.com/en/industries/financial-services/ofs-analytical-applications/analytical-applications-infrastructure/812/cferg/standardized-approach-shocks.html
 
-- **Drechsler, Savov & Schnabl (2017), "The Deposits Channel of Monetary Policy"**, *QJE* 132(4), 1819–1876。政策利率上升会拉大存款利差，存款流出；活期和储蓄存款反应最强，在集中度高的市场更强。→ RQ2 的理论基础；`rq2_macro.py` 用 H.8 数据检验了这一点。 https://www.nber.org/papers/w22152
-- **Jiang, Matvos, Piskorski & Seru (2023), "Monetary Tightening and U.S. Bank Fragility in 2023"**, NBER w31048（后发表于 *JFE* 2024）。加息使银行资产按市值损失约 2.2 万亿美元，且大多没有对冲；未保险存款 / 资产的比例决定了挤兑风险。→ F2 的未保险存款交互项；C2 的 AOCI/CET1 约束。 https://www.nber.org/papers/w31048
-- **McPhail, Schnabl & Tuckman, "Do Banks Hedge Using Interest Rate Swaps?"** NBER w31166。互换头寸对银行整体利率风险的对冲作用很小，银行主要依靠存款特许权。→ C2 的互换设上限，并加入基差冲击。 https://www.nber.org/papers/w31166
-- **12 CFR 252.35（Regulation YY）**：流动性压力测试必须覆盖隔夜、30 天、90 天和 1 年；缓冲按 30 天净压力现金流需求计算。→ 90 天存活约束加 30 天 LCR。 https://www.ecfr.gov/current/title-12/chapter-II/subchapter-A/part-252/subpart-D
-- **Kusy & Ziemba (1986), "A Bank Asset and Liability Management Model"**, *Operations Research* 34(3), 356–376。银行 ALM 的多期随机线性规划。→ C2 是它的单期滚动、情景约束版本。 https://ideas.repec.org/a/inm/oropre/v34y1986i3p356-376.html
-- **FDIC Supervisory Insights, "Developing Key Assumptions for Analyzing Interest Rate Risk"**：非到期存款的 beta 与衰减率是最难也最关键的假设。 https://fdic.gov/bank-examinations/developing-key-assumptions-analysis-interest-rate-risk
+## F. Deposit channel, bank fragility, hedging and liquidity stress testing (2026-12-11, v4)
+
+- **Drechsler, Savov & Schnabl (2017), "The Deposits Channel of Monetary Policy"**, *QJE*
+  132(4), 1819–1876. Higher policy rates widen deposit spreads and deposits flow out.
+  Checking and savings deposits respond most, and more strongly in concentrated markets.
+  → The theoretical basis of RQ2; `rq2_macro.py` tests it with H.8 data.
+  https://www.nber.org/papers/w22152
+- **Jiang, Matvos, Piskorski & Seru (2023), "Monetary Tightening and U.S. Bank Fragility in
+  2023"**, NBER w31048 (later *JFE* 2024). Rate hikes cut the market value of bank assets by
+  about $2.2tn, mostly unhedged. The uninsured-deposits-to-assets ratio determines run risk.
+  → F2's uninsured-deposit interaction; C2's AOCI/CET1 constraint.
+  https://www.nber.org/papers/w31048
+- **McPhail, Schnabl & Tuckman, "Do Banks Hedge Using Interest Rate Swaps?"** NBER w31166.
+  Swap positions do little to hedge banks' overall interest-rate risk; banks rely mainly on
+  the deposit franchise.
+  → C2 caps swaps and adds a basis shock.
+  https://www.nber.org/papers/w31166
+- **12 CFR 252.35 (Regulation YY).** Liquidity stress tests must cover overnight, 30-day,
+  90-day and 1-year horizons; the buffer is sized on the 30-day net stressed cash-flow need.
+  → The 90-day survival constraint plus the 30-day LCR.
+  https://www.ecfr.gov/current/title-12/chapter-II/subchapter-A/part-252/subpart-D
+- **Kusy & Ziemba (1986), "A Bank Asset and Liability Management Model"**, *Operations
+  Research* 34(3), 356–376. A multi-period stochastic linear program for bank ALM.
+  → C2 is a single-period, rolling, scenario-constrained version of it.
+  https://ideas.repec.org/a/inm/oropre/v34y1986i3p356-376.html
+- **FDIC Supervisory Insights, "Developing Key Assumptions for Analyzing Interest Rate
+  Risk".** Betas and decay rates of non-maturity deposits are the hardest and most important
+  assumptions.
+  https://fdic.gov/bank-examinations/developing-key-assumptions-analysis-interest-rate-risk
