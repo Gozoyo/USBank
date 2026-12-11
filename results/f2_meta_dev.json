@@ -6,6 +6,16 @@
     0.5
   ],
   "shrink_k": 8,
+  "x_core": [
+    "g_lag1",
+    "unins_sh",
+    "unins_x_dff",
+    "nib_x_cum",
+    "log_assets",
+    "eq_ta",
+    "ff_cum4",
+    "vix"
+  ],
   "freeze": "2025Q4",
   "xgb": {
     "objective": "reg:quantileerror",

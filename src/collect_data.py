@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import io
 import json
+import sys
 import subprocess
 import time
 import urllib.parse
@@ -76,6 +77,18 @@ def fdic_query(endpoint: str, filters: str, fields: list[str], page: int = 10000
     return pd.DataFrame(rows)
 
 
+USB_EXTRA = ["CERT", "REPDTE", "LNRERES", "RWAJT", "RBCT1C", "RBCT1CER", "SCPLEDGE", "SCMTGBK",
+             "SCUST", "SCAF", "SC", "EQCCOMPI", "OTHBFHLB", "UC"]
+
+
+def collect_usb_extra() -> None:
+    """USBNA-only items for C1/C2: collateral (residential loans, pledged securities), securities
+    mix (MBS vs Treasury), risk-weighted assets, CET1 capital and AOCI."""
+    d = fdic_query("financials", f"CERT:{USB_CERT} AND REPDTE:[{START} TO 99999999]", USB_EXTRA)
+    d.sort_values("REPDTE").to_csv(RAW / "usb_extra.csv", index=False)
+    print(f"usb_extra.csv: {len(d)} quarters")
+
+
 def peer_certs() -> list[int]:
     df = fdic_query("financials", f"ASSET:[{SIZE_FLOOR} TO *] AND REPDTE:[{START} TO 99999999]",
                     ["CERT", "REPDTE"])
@@ -115,5 +128,8 @@ def collect_fred() -> None:
 
 
 if __name__ == "__main__":
+    if "usb_extra" in sys.argv:
+        collect_usb_extra()
+        sys.exit()
     collect_fdic()
     collect_fred()

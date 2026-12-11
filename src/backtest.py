@@ -1,16 +1,33 @@
-"""Strategy backtest (layer 2): do the forecasts improve USB's balance-sheet decisions?
+"""Strategy backtest (layer 2), version 3: do the forecasts improve USB's balance-sheet decisions?
 
-Run:  python src/backtest.py dev       # decisions 2022Q3..2025Q3, realised quarters 2022Q4..2025Q4
-      python src/backtest.py holdout   # decisions 2025Q4..2026Q2, realised 2026Q1..2026Q3 (run once)
+Run:  python src/backtest.py dev       # decisions 2022Q3..2025Q3, realised 2022Q4..2025Q4
+      python src/backtest.py holdout   # decisions 2025Q4..2026Q2, realised 2026Q1..2026Q3
+      python src/backtest.py dev c_min_dep=0.02   # PARAMS overrides for sensitivity (tagged output)
 
-Strategies (all start from USBNA's actual balance sheet at the first decision date):
-  M0  bank baseline: actual cash, AFS and borrowings each quarter (AFS split 1/3 2y, 2/3 5y)
-  M1  static LP: solved once at the first decision date (no forecasts, fixed +/-200bp scenarios),
-      weights and borrowing ratio then held
-  M2  rolling LP, VAR rate forecast (centre and scenarios) + F2 peer-tail deposit scenarios
-  M3  rolling LP, XGBoost rate forecast (centre and scenarios) + F2 peer-tail deposit scenarios
-  M4  rolling LP, forward-curve centre + random-walk error scenarios + F2 (authors' robust variant)
-Realised returns use the actual Treasury curve; liquidity metrics are a common conditional stress test.
+Strategy design: each strategy answers one question (factorial, not a menu).
+  M0          what USB actually did (actual cash, AFS split by its MBS/Treasury mix, actual
+              secured borrowing and pledged securities)                          benchmark
+  M1          the same LP solved once at the first date, weights then held        value of rolling
+  VAR-LIN     F1 VAR x F2 linear, rate-linked deposit stress                      MAIN
+  XGB-LIN     F1 XGBoost instead of VAR                                           value of ML in F1
+  VAR-XGB     F2 quantile XGBoost instead of linear                               value of ML in F2
+  XGB-XGB     both ML                                                             interaction
+  VAR-LIN-0   as MAIN, but deposit stress does not react to the rate scenario     value of F1->F2 link
+  FWD-LIN     market forward curve centre + random-walk errors (industry baseline) appendix
+
+Scenario set (the "for all s" of the survival constraint), built at every decision date:
+  5 F1 scenarios: model centre, centre +/- the 5%/95% historical error of the level factor,
+                  and of the slope factor
+  6 BCBS IRRBB shocks applied to today's curve
+  For each s, deposit stress = F2 conditional 5% quantile given that scenario's change in the
+  3m and 10y yields, so rates and deposit outflows move together. Liquidity demand over the
+  90-day horizon D(s) = deposit outflow(s) + non-deposit stressed outflows from USB's LCR
+  disclosure (derivatives/collateral, credit and liquidity facilities, other contractual and
+  contingent, maturing unsecured debt). Deposit run-off rows of the LCR are NOT added again.
+
+Publication lag: decision at t uses USB's LCR disclosure for t-1 (released ~45 days after
+quarter end); F2 trains only on targets <= t-1 (peer Call Reports lag). The 2022Q3 decision has
+no earlier disclosure in the data and uses 2022Q3 (flagged in the log).
 """
 from __future__ import annotations
 
@@ -19,60 +36,101 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from scipy.interpolate import RegularGridInterpolator
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from alm import BUCKETS, PARAMS, bucket_returns, check_identity, liquidity_metrics, solve  # noqa: E402
-from f1_rates import LAM, fit_factors, load_curve, ns_curve  # noqa: E402
+from alm import (BUCKETS, IRRBB_NAMES, PARAMS, check_identity, irrbb_scenarios,  # noqa: E402
+                 ledger_step, lcr, price_loss, solve, survival_value)
+from f1_rates import fit_factors, load_curve, ns_curve  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 RAW, RES = ROOT / "data" / "raw", ROOT / "results"
 USB = 6548
-N_SCEN = 400
-RNG = np.random.default_rng(583)
-TAU_B = np.array([3, 24, 60])             # bill, 2y, 5y maturities in months
+TAU_M = np.array([3, 24, 60, 84])           # bucket maturities in months (bill, 2y, 5y, MBS)
 PERIODS = {"dev": ("2022Q3", "2025Q3"), "holdout": ("2025Q4", "2026Q2")}
+STRATS = {  # name: (F1 centre model, F1 error model, F2 model, rate-linked deposit stress)
+    "VAR-LIN": ("VAR", "VAR", "LIN", True), "XGB-LIN": ("XGB", "XGB", "LIN", True),
+    "VAR-XGB": ("VAR", "VAR", "XGB", True), "XGB-XGB": ("XGB", "XGB", "XGB", True),
+    "VAR-LIN-0": ("VAR", "VAR", "LIN", False), "FWD-LIN": ("FWD", "RW", "LIN", True),
+}
+ORDER = ["M0", "M1"] + list(STRATS)
 
 
-def qnext(q: str) -> str:
-    return str(pd.Period(q, "Q") + 1)
+def qnext(q: str, n: int = 1) -> str:
+    return str(pd.Period(q, "Q") + n)
 
 
+# ---------------------------------------------------------------- data
 def usb_sheet() -> pd.DataFrame:
     p = pd.read_csv(RAW / "fdic_panel.csv")
     p = p[p["CERT"] == USB].copy()
+    x = pd.read_csv(RAW / "usb_extra.csv")[["REPDTE", "LNRERES", "RWAJT", "RBCT1C", "SCPLEDGE"]]
+    p = p.merge(x, on="REPDTE", how="left")
     p["qtr"] = pd.to_datetime(p["REPDTE"].astype(str)).dt.to_period("Q").astype(str)
-    s = pd.DataFrame({"qtr": p["qtr"]})
     k = 1e6  # thousands -> $bn
+    s = pd.DataFrame({"qtr": p["qtr"].values})
     s["assets"] = p["ASSET"].values / k
     s["dep"] = p["DEP"].values / k
     s["cash"] = p["CHBAL"].values / k
     s["afs"] = p["SCAF"].values / k
     s["htm"] = (p["SC"] - p["SCAF"]).values / k
+    s["mbs_share"] = (p["SCMTGBK"] / p["SC"]).values
+    s["pledged_afs"] = (p["SCPLEDGE"] * p["SCAF"] / p["SC"]).values / k
     s["loans"] = p["LNLSGR2"].values / k
     s["equity"] = p["EQTOT"].values / k
-    s["borrow"] = (p["OTHBOR"].fillna(0) + p["FREPP"].fillna(0)).values / k
+    s["borrow"] = (p["OTHBFHLB"].fillna(0) + p["FREPP"].fillna(0)).values / k   # secured
     s["oa"] = s["assets"] - s["cash"] - p["SC"].values / k - s["loans"]
-    s["ol"] = s["assets"] - s["equity"] - s["dep"] - s["borrow"]
+    s["ol"] = s["assets"] - s["equity"] - s["dep"] - s["borrow"]   # incl. unsecured debt
     s["nf"] = s["dep"] + s["ol"] - s["htm"] - s["loans"] - s["oa"]
+    s["lendable"] = PARAMS["loan_lendable"] * p["LNRERES"].values / k
+    s["rwa"] = p["RWAJT"].values / k
+    s["cet1"] = p["RBCT1C"].values / k
     return s.set_index("qtr").sort_index()
 
 
-def lcr_calibration() -> pd.DataFrame:
-    """USB quarterly LCR disclosures: weighted HQLA and net cash outflows ($bn).
+def m0_holdings(b: pd.Series) -> tuple[np.ndarray, np.ndarray]:
+    """Actual cash and AFS, AFS split by USB's securities mix (MBS share from the Call Report);
+    the Treasury part is split 1/3 2y, 2/3 5y (assumption). Pledged AFS pro rata."""
+    mbs = b["afs"] * b["mbs_share"]
+    tsy = b["afs"] - mbs
+    x = np.array([b["cash"], 0.0, tsy / 3, 2 * tsy / 3, mbs])
+    e = np.r_[0.0, x[1:] * min(1.0, b["pledged_afs"] / max(b["afs"], 1e-9))]
+    return x, e
 
-    NCO = HQLA / LCR (the reported ratio already includes the Category III outflow
-    adjustment). Quarters not collected (2023Q3, 2023Q4) are interpolated linearly.
-    """
-    d = pd.read_csv(RAW / "usb_lcr_disclosures.csv")
+
+def lcr_rows() -> pd.DataFrame:
+    """USB LCR disclosure (holding company, quarterly averages) turned into rates per $ of its
+    own deposit base, so they can be applied to USBNA's quarter-end deposits (entity and timing
+    mismatch handled by ratios instead of dollar amounts)."""
+    d = pd.read_csv(RAW / "usb_lcr_rows.csv")
     d["qtr"] = pd.to_datetime(d["quarter_end"]).dt.to_period("Q").astype(str)
-    d["hqla"] = d["hqla_mn"] / 1000
-    d["nco"] = d["hqla"] / (d["lcr_pct"] / 100)
-    full = pd.period_range("2022Q3", d["qtr"].max(), freq="Q").astype(str)
-    return d.set_index("qtr")[["hqla", "nco", "lcr_pct"]].reindex(full).interpolate()
+    base = (d["row_5_unweighted"] + d["row_10_unweighted"] + d["row_11_unweighted"]) / 1e3
+    out = pd.DataFrame({"qtr": d["qtr"], "dep_base": base})
+    out["hqla_rate"] = d["row_1_weighted"] / 1e3 / base
+    out["nco_rate"] = d["row_34_weighted"] / 1e3 / base
+    nondep = d[[f"row_{r}_weighted" for r in (12, 15, 16, 17, 18)]].sum(axis=1) / 1e3
+    out["nondep_rate"] = nondep / base
+    out["dep_runoff_rate"] = (d["row_5_weighted"] + d["row_10_weighted"] + d["row_11_weighted"]) / 1e3 / base
+    full = pd.period_range("2022Q3", out["qtr"].max(), freq="Q").astype(str)
+    return out.set_index("qtr").reindex(full).interpolate()
+
+
+def calibration(t: str, bs: pd.DataFrame, L: pd.DataFrame) -> dict:
+    """LCR inputs for a decision at t, from the disclosure of t-1 (publication lag)."""
+    tl = qnext(t, -1)
+    lag_ok = tl in L.index
+    if not lag_ok:
+        tl = t
+    r, b_l, b_t = L.loc[tl], bs.loc[tl], bs.loc[t]
+    x_l, e_l = m0_holdings(b_l)
+    pool_hqla = float((x_l - e_l) @ PARAMS["hqla_w"])
+    hqla_ex_l = r["hqla_rate"] * b_l["dep"] - pool_hqla        # HQLA outside the pool (HTM etc.)
+    return {"nco": r["nco_rate"] * b_t["dep"], "nondep": r["nondep_rate"] * b_t["dep"],
+            "hqla_ex": max(0.0, hqla_ex_l / b_l["htm"] * b_t["htm"]), "lag_ok": lag_ok,
+            "calib_qtr": tl}
 
 
 def market() -> pd.DataFrame:
-    """Quarter-end par yields (decimals) and NS factors, plus reserve and fed funds rates."""
     y = load_curve()
     F = fit_factors(y)
     q = y.groupby(y.index.asfreq("Q")).last()
@@ -84,11 +142,11 @@ def market() -> pd.DataFrame:
         s = pd.Series(pd.to_numeric(df["v"], errors="coerce").values,
                       index=pd.to_datetime(df["d"])).dropna()
         return s.groupby(s.index.to_period("Q")).last()
-    m = pd.DataFrame({"y3m": q["DGS3MO"], "y2": q["DGS2"], "y5": q["DGS5"]}) / 100
+    m = pd.DataFrame({"y3m": q["DGS3MO"], "y2": q["DGS2"], "y5": q["DGS5"], "y7": q["DGS7"]}) / 100
+    m["ymbs"] = fred_q("MORTGAGE30US") / 100 + PARAMS["mbs_spread"]
     m = m.join(Fq)
-    m["ff"] = fred_q("FEDFUNDS") / 100
-    m["iorb"] = fred_q("IORB") / 100
-    m["res_rate"] = m["iorb"].fillna(m["ff"])     # IORB from 2021-07; fed funds before
+    m["ff"] = fred_q("DFF") / 100          # quarter-end effective fed funds (daily series)
+    m["res_rate"] = (fred_q("IORB") / 100).reindex(m.index).fillna(m["ff"])
     m.index = m.index.astype(str)
     return m
 
@@ -103,142 +161,175 @@ def f1_inputs(mode: str) -> pd.DataFrame:
     return f
 
 
-def f2_inputs(mode: str) -> pd.DataFrame:
-    u = pd.read_csv(RES / "f2_usb_predictions_dev.csv")
-    if mode == "holdout":
-        u = pd.concat([u, pd.read_csv(RES / "f2_usb_predictions_holdout.csv")])
-    return u[u["model"] == "GL"].set_index("target_qtr")   # undamped peer tail (report 6.4)
+class DepositGrid:
+    """F2 conditional quantiles for USB on a (d3m, d10) grid, by model and target quarter."""
+
+    def __init__(self, mode: str):
+        g = pd.read_csv(RES / "f2c_usb_grid_dev.csv")
+        if mode == "holdout":
+            g = pd.concat([g, pd.read_csv(RES / "f2c_usb_grid_holdout.csv")])
+        self.f = {}
+        for (m, tq), h in g.groupby(["model", "target_qtr"]):
+            a3, a10 = np.sort(h["d3m"].unique()), np.sort(h["d10"].unique())
+            h = h.sort_values(["d3m", "d10"])
+            self.f[(m, tq)] = {t: RegularGridInterpolator(
+                (a3, a10), h[f"q{t}"].values.reshape(len(a3), len(a10)), bounds_error=False,
+                fill_value=None) for t in (0.05, 0.1, 0.5)}
+
+    def q(self, model: str, tq: str, d3m: float, d10: float, tau: float) -> float:
+        return float(self.f[(model, tq)][tau]([[d3m, d10]])[0])
 
 
-def growth_scenarios(qrow: pd.Series, n: int) -> np.ndarray:
-    """Sample deposit growth from the predicted quantiles (5/10/50), linear tail below 5%."""
-    q05, q10, q50 = qrow["q0.05"], qrow["q0.1"], qrow["q0.5"]
-    u = RNG.uniform(0.0, 0.5, n)                       # only the lower half matters for outflows
-    slope = (q10 - q05) / 0.05
-    g = np.where(u < 0.05, q05 - (0.05 - u) * slope,
-                 np.where(u < 0.10, q05 + (u - 0.05) * slope, q10 + (u - 0.10) * (q50 - q10) / 0.40))
-    return g
+def cet1_hit(x: np.ndarray, rwa: float) -> float:
+    return float((1 - PARAMS["tax"]) * (price_loss(irrbb_scenarios()) @ x).max()) / rwa
 
 
-def rate_scenarios(f0: np.ndarray, centre: np.ndarray, errs: np.ndarray, n: int) -> tuple:
-    """Expected and scenario changes in bucket yields from factor forecasts (decimals)."""
-    y_now = ns_curve(f0, TAU_B)
-    exp_dy = (ns_curve(centre, TAU_B) - y_now) / 100
-    pick = errs[RNG.integers(0, len(errs), n)]
-    scen = (ns_curve(centre + pick, TAU_B) - y_now) / 100
-    return exp_dy, scen
+# ---------------------------------------------------------------- scenarios
+def scenario_set(t: str, f0: np.ndarray, f1: pd.DataFrame, f1m: str, errm: str, f2m: str,
+                 link: bool, grid: DepositGrid, dep: float, nondep: float) -> dict:
+    origin = str(pd.Period(t, "Q").asfreq("M", "end"))
+    row = f1[(f1["origin"] == origin) & (f1["model"] == f1m)]
+    centre = row[["f_L", "f_S", "f_C"]].values[0] if len(row) else f0
+    E = f1[(f1["target"] <= origin) & (f1["model"] == errm)][["err_L", "err_S", "err_C"]].values
+    qL, qS = np.quantile(E[:, 0], [0.05, 0.95]), np.quantile(E[:, 1], [0.05, 0.95])
+    fan = [centre, centre + [qL[0], 0, 0], centre + [qL[1], 0, 0],
+           centre + [0, qS[0], 0], centre + [0, qS[1], 0]]
+    names = ["f1_centre", "f1_level_lo", "f1_level_hi", "f1_slope_lo", "f1_slope_hi"] + IRRBB_NAMES
+    now = ns_curve(f0, TAU_M)
+    dy = [np.r_[0.0, (ns_curve(c, TAU_M) - now) / 100] for c in fan]
+    key = [(ns_curve(c, [3])[0] - ns_curve(f0, [3])[0], ns_curve(c, [120])[0] - ns_curve(f0, [120])[0])
+           for c in fan]
+    dy += list(irrbb_scenarios())
+    key += [tuple(k) for k in irrbb_scenarios(np.array([0.25, 10.0])) * 100]
+    tq = qnext(t)
+    key_dep = key if link else [key[0]] * len(key)   # no link: deposit stress fixed at F1 centre
+    gq = np.array([grid.q(f2m, tq, a, b, PARAMS["dep_tau"]) for a, b in key_dep])
+    demand = np.maximum(0.0, -gq / 100) * dep + nondep
+    return {"exp_dy": dy[0], "scen_dy": np.array(dy), "demand": demand, "g_q": gq, "names": names,
+            "key": key}
 
 
+def common_stress(x, e, k, t, grid, dep, nondep) -> float:
+    """Model-independent yardstick for every strategy: the six IRRBB shocks with the linear,
+    rate-linked deposit stress. Returns the worst survival margin net of C_min ($bn)."""
+    irr, key = irrbb_scenarios(), irrbb_scenarios(np.array([0.25, 10.0])) * 100
+    tq = qnext(t)
+    worst = np.inf
+    for s in range(6):
+        d = max(0.0, -grid.q("LIN", tq, key[s][0], key[s][1], PARAMS["dep_tau"]) / 100) * dep + nondep
+        worst = min(worst, survival_value(x, e, k, irr[s], d) - PARAMS["c_min_dep"] * dep)
+    return worst
+
+
+# ---------------------------------------------------------------- run
 def run(mode: str, tag: str = "") -> None:
-    bs, mk = usb_sheet(), market()
-    f1, f2 = f1_inputs(mode), f2_inputs(mode)
+    bs, mk, L = usb_sheet(), market(), lcr_rows()
+    f1, grid = f1_inputs(mode), DepositGrid(mode)
     first, last = PERIODS[mode]
     dec_q = [str(q) for q in pd.period_range(first, last, freq="Q")]
-    lcr = lcr_calibration()
-
-    strategies = ["M0", "M1", "M2", "M3", "M4"]
-    s0 = bs.loc[first]
-    x_act0 = np.array([s0["cash"], 0.0, s0["afs"] / 3, 2 * s0["afs"] / 3])
-    state = {m: {"x": x_act0.copy(), "b": s0["borrow"], "k": 0.0, "eq": s0["equity"]} for m in strategies}
-    static_w, static_b = None, None
+    x0, e0 = m0_holdings(bs.loc[first])
+    # Same risk budget as the bank: unless set explicitly, the CET1 hit cap equals USB's own
+    # worst-IRRBB after-tax AOCI exposure at the first decision date.
+    if PARAMS.get("cet1_hit_cap_explicit", 0) == 0:
+        PARAMS["cet1_hit_cap"] = cet1_hit(x0, bs.loc[first, "rwa"])
+    st = {m: {"x": x0.copy(), "e": e0.copy(), "aoci": np.zeros(5), "b": bs.loc[first, "borrow"],
+              "k": 0.0, "eq": bs.loc[first, "equity"], "earn_gap": 0.0} for m in ORDER}
+    static = None
     log = []
 
     for t in dec_q:
-        b_t, m_t = bs.loc[t], mk.loc[t]
-        # Quarter-specific calibration: M0's proxy LCR equals the disclosed LCR.
-        hqla_ex = lcr.loc[t, "hqla"] - (b_t["cash"] + b_t["afs"])
-        PARAMS["nco_to_dep"] = lcr.loc[t, "nco"] / b_t["dep"]
         t1 = qnext(t)
         if t1 not in bs.index or t1 not in mk.index:
             break
-        b_1, m_1 = bs.loc[t1], mk.loc[t1]
-        y0 = np.array([m_t["res_rate"], m_t["y3m"], m_t["y2"], m_t["y5"]])
-        dy_real = np.array([0.0, m_1["y3m"] - m_t["y3m"], m_1["y2"] - m_t["y2"], m_1["y5"] - m_t["y5"]])
-        r_real = bucket_returns(y0, dy_real, m_t["res_rate"])
-        f0 = mk.loc[t, ["L", "S", "C"]].values.astype(float)
-        origin = str(pd.Period(t, "Q").asfreq("M", "end"))
-        hist = f1[f1["target"] <= origin]
-        g_scen = growth_scenarios(f2.loc[t1], N_SCEN) if t1 in f2.index else None
-
-        for m in strategies:
-            st = state[m]
-            pool_fixed = b_t["nf"] + st["eq"]
-            info = {"qtr": t, "strategy": m, "status": "ok"}
-            if m == "M0":
-                x = np.array([b_t["cash"], 0.0, b_t["afs"] / 3, 2 * b_t["afs"] / 3])
-                bor, k = b_t["borrow"], 0.0
-                tc = float(PARAMS["tc"] @ np.abs(x - st["x"]))
-            elif m == "M1" and static_w is not None:
-                info["status"] = "held"
-                bor = static_b * b_t["assets"]
-                x = static_w * (pool_fixed + bor)
-                k = 0.0
-                tc = float(PARAMS["tc"] @ np.abs(x - st["x"]))
-            else:
-                if m == "M1":   # static: no forecasts, deterministic +/-200bp and regulatory demand
-                    exp_dy = np.zeros(3)
-                    scen_dy = np.array([[0.02] * 3, [-0.02] * 3, [0.0] * 3])
-                    g = np.full(3, -PARAMS["nco_to_dep"] * 100 * (1 - PARAMS["stress_overlay"]))
+        b_t, b_1, m_t, m_1 = bs.loc[t], bs.loc[t1], mk.loc[t], mk.loc[t1]
+        cal = calibration(t, bs, L)
+        y0 = np.array([m_t["res_rate"], m_t["y3m"], m_t["y2"], m_t["y5"], m_t["ymbs"]])
+        dy_real = np.array([0.0, m_1["y3m"] - m_t["y3m"], m_1["y2"] - m_t["y2"],
+                            m_1["y5"] - m_t["y5"], m_1["ymbs"] - m_t["ymbs"]])
+        f0 = m_t[["L", "S", "C"]].values.astype(float)
+        base = {"y0": y0, "res_rate": m_t["res_rate"], "ff": m_t["ff"], "nco": cal["nco"],
+                "hqla_ex": cal["hqla_ex"], "lendable": b_t["lendable"], "rwa": b_t["rwa"],
+                "dep": b_t["dep"]}
+        d_nf = b_1["nf"] - b_t["nf"]
+        results = {}
+        for m in ORDER:
+            s = st[m]
+            info = {"qtr": t, "strategy": m, "status": "ok", "lag_ok": cal["lag_ok"]}
+            x_prev = s["x"]
+            sc = None
+            if m == "M0" or (m == "M1" and static is not None):
+                if m == "M0":
+                    x, e = m0_holdings(b_t)
+                    b, k = b_t["borrow"], 0.0
                 else:
-                    model = {"M2": "VAR", "M3": "XGB", "M4": "FWD"}[m]
-                    err_model = "RW" if m == "M4" else model
-                    errs = hist[hist["model"] == err_model][["err_L", "err_S", "err_C"]].values
-                    row = f1[(f1["origin"] == origin) & (f1["model"] == model)]
-                    centre = row[["f_L", "f_S", "f_C"]].values[0] if len(row) else f0
-                    exp_dy, scen_dy = rate_scenarios(f0, centre, errs, N_SCEN)
-                    g = g_scen
-                    if g is None:
-                        g = np.full(N_SCEN, 0.0)
-                # Relaxation ladder, softest first; the regulatory LCR is the last to go.
-                cur_loss = float(PARAMS["dur"] @ st["x"]) * PARAMS["basel_shock"] / st["eq"]
-                ladder = [
-                    ("full", True, {}),
-                    ("trade_limit_lifted", True, {"max_trade": 10.0}),
-                    ("loss_cap_grandfathered", True,
-                     {"max_trade": 10.0, "loss_cap_eq": max(PARAMS["loss_cap_eq"], cur_loss + 1e-6)}),
-                    ("no_cvar", False,
-                     {"max_trade": 10.0, "loss_cap_eq": max(PARAMS["loss_cap_eq"], cur_loss + 1e-6)}),
-                    ("no_cvar_no_lcr", False,
-                     {"max_trade": 10.0, "loss_cap_eq": max(PARAMS["loss_cap_eq"], cur_loss + 1e-6),
-                      "lcr_min": 0.0}),
-                ]
-                sol = None
-                for name, use_cvar, over in ladder:
-                    saved = {kk: PARAMS[kk] for kk in over}
-                    PARAMS.update(over)
-                    sol = solve(pool_fixed, st["x"], st["eq"], b_t["assets"], b_t["dep"], hqla_ex,
-                                y0, m_t["res_rate"], m_t["ff"], np.r_[0.0, exp_dy],
-                                np.column_stack([np.zeros(len(scen_dy)), scen_dy]), g, use_cvar=use_cvar)
-                    PARAMS.update(saved)
-                    if sol["ok"]:
-                        info["status"] = name
-                        break
+                    info["status"] = "held"
+                    b = static["b_ratio"] * b_t["assets"]
+                    x = static["w"] * (b_t["nf"] + s["eq"] + b)
+                    e = static["e_ratio"] * x
+                    k = static["k_ratio"] * b_t["assets"]
+                trade = x[1:] - x_prev[1:]
+                tc = float(PARAMS["tc"][1:] @ np.abs(trade))
+                sell = np.maximum(-trade, 0)
+            else:
+                f1m, errm, f2m, link = STRATS["VAR-LIN" if m == "M1" else m]
+                sc = scenario_set(t, f0, f1, f1m, errm, f2m, link, grid, b_t["dep"], cal["nondep"])
+                inp = dict(base, pool_fixed=b_t["nf"] + s["eq"], x_prev=x_prev,
+                           exp_dy=sc["exp_dy"], scen_dy=sc["scen_dy"], scen_demand=sc["demand"])
+                sol = solve(inp)
                 if not sol["ok"]:
                     raise RuntimeError(f"{m} {t}: {sol['msg']}")
-                x, bor, k, tc = sol["x"], sol["b"], sol["k"], sol["tc"]
+                x, e, b, k, tc, sell = sol["x"], sol["e"], sol["b"], sol["k"], sol["tc"], sol["sell"]
+                info["status"] = sol["status"]
+                info.update({f"slack_{kk}": v for kk, v in sol["slack"].items()})
                 if m == "M1":
-                    static_w, static_b = x / x.sum(), bor / b_t["assets"]
+                    static = {"w": x / x.sum(), "b_ratio": b / b_t["assets"],
+                              "e_ratio": np.divide(e, x, out=np.zeros(5), where=x > 1e-9),
+                              "k_ratio": k / b_t["assets"]}
+            sell_frac = np.r_[0.0, np.clip(np.divide(sell, x_prev[1:], out=np.zeros(4),
+                                                     where=x_prev[1:] > 1e-9), 0, 1)]
+            check_identity(x.sum(), b_t["htm"], b_t["loans"], b_t["oa"], b_t["dep"], b, b_t["ol"],
+                           s["eq"], tol=1e-4)
+            # Liquidity at the decision date (common yardsticks, same for every strategy).
+            info.update({
+                "lcr": lcr(x, e, cal["hqla_ex"], cal["nco"]),
+                "survival_margin": common_stress(x, e, k, t, grid, b_t["dep"], cal["nondep"]),
+                "pool": x.sum(), **{f"x_{n}": v for n, v in zip(BUCKETS, x)},
+                "encumbered": e.sum(), "borrow": b, "contingent": k,
+                "collateral_room": b_t["lendable"] + float((1 - PARAMS["repo_haircut"]) @ e) - b - k,
+                "dur_pool": float(PARAMS["dur"] @ x) / x.sum(),
+                "cet1_hit_irrbb_bp": 1e4 * float((1 - PARAMS["tax"]) *
+                                                 (price_loss(irrbb_scenarios()) @ x).max()) / b_t["rwa"]})
+            if sc is not None:
+                info["min_dep_q05"] = float(sc["g_q"].min())
+                info["max_demand"] = float(sc["demand"].max())
+            results[m] = {"x": x, "e": e, "b": b, "k": k, "tc": tc, "sell_frac": sell_frac, "info": info}
 
-            # C1: identity at decision time, then realise the quarter.
-            check_identity(x.sum(), b_t["htm"], b_t["loans"], b_t["oa"], b_t["dep"], bor, b_t["ol"],
-                           st["eq"] + (x.sum() - bor - pool_fixed), tol=1e-4)
-            pnl = float(r_real @ x) - (m_t["ff"] + PARAMS["borrow_spread"]) * 0.25 * bor \
-                - PARAMS["commit_fee"] * 0.25 * k - tc
-            lm = liquidity_metrics(x, k, b_t["dep"], hqla_ex)
-            log.append({**info, "pool": x.sum(), **{f"x_{n}": v for n, v in zip(BUCKETS, x)},
-                        "borrow": bor, "contingent": k, "pnl": pnl, "tc": tc,
-                        "pool_ret_pct": 100 * float(r_real @ x) / x.sum(), "equity": st["eq"],
-                        "dur_pool": float(PARAMS["dur"] @ x) / x.sum(), **lm})
-            st.update({"x": x * (1 + r_real), "b": bor, "k": k, "pnl": pnl})
-
-        # Equity roll: actual equity change, minus the baseline pool P&L, plus each strategy's own.
-        pnl0 = [r for r in log if r["qtr"] == t and r["strategy"] == "M0"][0]["pnl"]
-        d_rest = (b_1["equity"] - b_t["equity"]) - (1 - PARAMS["tax"]) * pnl0
-        for m in strategies:
-            st = state[m]
-            st["eq"] = st["eq"] + d_rest + (1 - PARAMS["tax"]) * st["pnl"]
-            st["x"] = st["x"] * (b_1["nf"] + st["b"] + st["eq"]) / max(st["x"].sum(), 1e-9) \
-                if m != "M0" else st["x"]   # deposits flow in/out of the pool pro rata
+        # Realise the quarter: M0 first (it defines the bank's other equity changes).
+        r0 = results["M0"]
+        led0 = ledger_step(r0["x"], st["M0"]["aoci"], r0["b"], 0.0, r0["sell_frac"], r0["tc"], y0,
+                           dy_real, m_t["res_rate"], m_t["ff"], d_nf, 0.0)
+        d_rest = (b_1["equity"] - b_t["equity"]) - (1 - PARAMS["tax"]) * led0["pnl"]
+        earn0 = (1 - PARAMS["tax"]) * (led0["nii"] + led0["realised"] - r0["tc"])
+        for m in ORDER:
+            r, s = results[m], st[m]
+            led = ledger_step(r["x"], s["aoci"], r["b"], r["k"], r["sell_frac"], r["tc"], y0, dy_real,
+                              m_t["res_rate"], m_t["ff"], d_nf, d_rest)
+            eq_next = s["eq"] + d_rest + (1 - PARAMS["tax"]) * led["pnl"]
+            gap = led["x"].sum() - r["b"] - (b_1["nf"] + eq_next)           # stock-flow check
+            assert abs(gap) < 1e-6, f"{m} {t}: ledger gap {gap}"
+            earn = (1 - PARAMS["tax"]) * (led["nii"] + led["realised"] - r["tc"])
+            s["earn_gap"] += earn - earn0
+            cet1_ex = b_1["cet1"] + s["earn_gap"]
+            aoci_at = (1 - PARAMS["tax"]) * led["aoci"].sum()
+            rwa = b_1["rwa"] + float(PARAMS["rw"] @ (led["x"] - led0["x"]))
+            log.append({**r["info"], "pnl": led["pnl"], "nii": led["nii"], "realised_gain": led["realised"],
+                        "d_aoci": led["d_aoci"], "tc": r["tc"], "equity": s["eq"],
+                        "cet1_ex_aoci_pct": 100 * cet1_ex / rwa,
+                        "cet1_incl_aoci_pct": 100 * (cet1_ex + aoci_at) / rwa,
+                        "reserves_end": led["x"][0],
+                        **{f"flow_{kk}": v for kk, v in led["flows"].items()}})
+            s.update({"x": led["x"], "e": r["e"], "aoci": led["aoci"], "b": r["b"], "k": r["k"],
+                      "eq": eq_next})
 
     df = pd.DataFrame(log)
     df.to_csv(RES / f"bt_log_{mode}{tag}.csv", index=False)
@@ -247,19 +338,26 @@ def run(mode: str, tag: str = "") -> None:
 
 def summarise(df: pd.DataFrame, mode: str) -> None:
     out = []
-    for m, g in df.groupby("strategy"):
+    for m in ORDER:
+        g = df[df["strategy"] == m]
+        if g.empty:
+            continue
+        hard = g.get("slack_lcr", pd.Series(0.0, index=g.index)).fillna(0) \
+            + g.get("slack_survival", pd.Series(0.0, index=g.index)).fillna(0)
         out.append({
-            "strategy": m, "quarters": len(g),
-            "cum_pnl_bn": g["pnl"].sum(),
-            "mean_pool_ret_pct_q": g["pool_ret_pct"].mean(),
-            "worst_q_pnl_bn": g["pnl"].min(),
-            "pnl_vol_bn": g["pnl"].std(),
-            "min_lcr": g["lcr"].min(), "min_m_star": g["m_star"].min(),
+            "strategy": m, "quarters": len(g), "cum_pnl_bn": g["pnl"].sum(),
+            "cum_nii_bn": g["nii"].sum(), "pnl_vol_bn": g["pnl"].std(), "worst_q_pnl_bn": g["pnl"].min(),
+            "min_lcr": g["lcr"].min(), "min_survival_margin_bn": g["survival_margin"].min(),
+            "min_cet1_ex_aoci_pct": g["cet1_ex_aoci_pct"].min(),
+            "min_cet1_incl_aoci_pct": g["cet1_incl_aoci_pct"].min(),
+            "max_cet1_hit_bp": g["cet1_hit_irrbb_bp"].max(),
+            "avg_mbs_bn": g["x_mbs"].mean(), "avg_dur": g["dur_pool"].mean(),
             "avg_borrow_bn": g["borrow"].mean(), "avg_contingent_bn": g["contingent"].mean(),
-            "avg_dur": g["dur_pool"].mean(), "total_tc_bn": g["tc"].sum(),
-            "relaxed_quarters": int((~g["status"].isin(["ok", "full", "held"])).sum()),
-            "lcr_or_cvar_dropped": int(g["status"].isin(["no_cvar", "no_cvar_no_lcr"]).sum()),
-            "final_equity_bn": g["equity"].iloc[-1],
+            "avg_encumbered_bn": g["encumbered"].mean(),
+            "hard_breach_q": int((g["status"] == "HARD_BREACH").sum()),
+            "lcr_below_min_q": int((g["lcr"] < PARAMS["lcr_min"] - 1e-6).sum()),
+            "soft_breach_q": int((g["status"] == "soft_breach").sum()),
+            "hard_shortfall_bn": float(hard.sum()),
         })
     s = pd.DataFrame(out)
     s.to_csv(RES / f"bt_summary_{mode}.csv", index=False)
@@ -267,11 +365,12 @@ def summarise(df: pd.DataFrame, mode: str) -> None:
 
 
 if __name__ == "__main__":
-    # Optional overrides for sensitivity runs, e.g.  python src/backtest.py dev stress_overlay=1.0
     mode = sys.argv[1] if len(sys.argv) > 1 else "dev"
     tag = ""
     for arg in sys.argv[2:]:
         k, v = arg.split("=")
         PARAMS[k] = float(v)
+        if k == "cet1_hit_cap":
+            PARAMS["cet1_hit_cap_explicit"] = 1
         tag += f"_{k}{v}"
     run(mode, tag)

@@ -26,3 +26,12 @@
 ## D. 原项目已有的相关文献
 
 原项目 `final_project_risk/inputs/papers/` 中已有：Drechsler 2018/2023、Feldberg 2023（LCR 与 SVB）、Granja 2024、Hanson 2024（BPEA）、Halaj 2013（ECB，银行资产配置优化）、Feinstein 2024、Fuster 2026、Drehmann 2026（BIS）。
+
+## E. F1 利率：业界与文献的做法（2026-12-11 补充检索）
+
+- **BCBS (2016), *Interest rate risk in the banking book*（d368），Annex 2**：六个标准利率冲击情景（平行上/下、陡峭化、平坦化、短端上/下），用于计算 ΔEVE 和 ΔNII。美元冲击幅度为平行 200bp、短端 300bp、长端 150bp。2023/2024 年的修订（d578；欧盟 2024/856）改为各币种本地校准、按 25bp 取整。→ `alm.py::irrbb_scenarios`。 https://www.bis.org/bcbs/publ/d578.pdf ；https://eur-lex.europa.eu/eli/reg_del/2024/856/oj
+- **Adrian, Crump & Moench (2013), "Pricing the Term Structure with Linear Regressions"**, *Journal of Financial Economics* 110(1)。五因子无套利模型，用三步线性回归估计；纽约联储按日、按月公布期限溢价和风险中性收益率，政策分析中广泛使用。→ F1 的 TPF 模型和回测的 M5。 https://www.newyorkfed.org/research/staff_reports/sr340.html ；https://libertystreeteconomics.newyorkfed.org/2014/05/treasury-term-premia-1961-present/
+- **Christensen, Diebold & Rudebusch (2011), "The affine arbitrage-free class of Nelson–Siegel term structure models"**, *Journal of Econometrics* 164(1), 4–20。AFNS 模型，在保留 NS 载荷结构的同时施加无套利约束。本版未实现，列为可选扩展。 https://www.nber.org/papers/w13611
+- **Diebold & Li (2006)**, *Journal of Econometrics* 130：动态 NS 模型，每个因子各自做 AR(1)。→ F1 的 AR 模型（未在本轮检索中核对全文）。
+- **美联储 SEP 点阵图中位数**（FRED `FEDTARMD`）：只有年末值，每年更新 4 次；要避免前视偏差需要使用 ALFRED 的历史版本，因此本版未采用。 https://fred.stlouisfed.org/data/FEDTARMD
+- 业界 ALM：基准曲线用市场隐含的远期曲线，再叠加冲击或渐进式变动（例如 Oracle OFSAA 文档中的“基准情景 + 冲击”结构；USB 10-K Exhibit 13 Table 20）。 https://docs.oracle.com/en/industries/financial-services/ofs-analytical-applications/analytical-applications-infrastructure/812/cferg/standardized-approach-shocks.html

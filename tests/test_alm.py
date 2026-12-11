@@ -1,4 +1,4 @@
-"""Checks for the C1 engine and C2 LP.   Run:  python tests/test_alm.py  (or pytest)"""
+"""Checks for the C1 engine and C2 LP (v3).   Run:  python tests/test_alm.py  (or pytest)"""
 import sys
 from pathlib import Path
 
@@ -7,7 +7,19 @@ import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
-from alm import PARAMS, bucket_returns, check_identity, solve  # noqa: E402
+from alm import (PARAMS, bucket_returns, check_identity, irrbb_scenarios, ledger_step,  # noqa: E402
+                 price_loss, solve, survival_value)
+
+Y0 = np.array([0.04, 0.042, 0.04, 0.041, 0.055])
+
+
+def toy(**kw):
+    S = 6
+    inp = dict(pool_fixed=100.0, x_prev=np.array([30, 10, 20, 20, 20.0]), y0=Y0, res_rate=0.04,
+               ff=0.039, exp_dy=np.zeros(5), scen_dy=irrbb_scenarios(), scen_demand=np.full(S, 30.0),
+               nco=40.0, hqla_ex=0.0, lendable=20.0, rwa=500.0, dep=400.0)
+    inp.update(kw)
+    return inp
 
 
 def test_identity_raises_on_gap():
@@ -20,23 +32,53 @@ def test_identity_raises_on_gap():
 
 
 def test_bucket_returns_signs():
-    r = bucket_returns(np.array([0.04, 0.04, 0.04, 0.04]), np.array([0, 0.01, 0.01, 0.01]), 0.04)
-    assert r[0] == 0.01 and r[3] < r[2] < r[1]                   # longer bucket loses more when rates rise
+    r = bucket_returns(Y0, np.array([0, 0.01, 0.01, 0.01, 0.01]), 0.04)
+    assert r[0] == 0.01 and r[3] < r[2] < r[1]                   # longer bucket loses more
 
 
-def test_lp_respects_constraints():
-    S = 50
-    rng = np.random.default_rng(0)
-    scen_dy = np.column_stack([np.zeros(S), rng.normal(0, 0.005, (S, 3))])
-    sol = solve(pool_fixed=100, x_prev=np.array([40, 10, 30, 20.0]), equity=80, assets=600, dep=500,
-                hqla_ex=0.0, y0=np.array([0.04, 0.042, 0.04, 0.041]), res_rate=0.04, ff=0.04,
-                exp_dy=np.zeros(4), scen_dy=scen_dy, scen_g=rng.normal(0, 2, S))
-    assert sol["ok"], sol
-    x, b = sol["x"], sol["b"]
-    assert abs(x.sum() - b - 100) < 1e-6                         # pool identity
-    nco = PARAMS["nco_to_dep"] * 500
-    assert x.sum() >= PARAMS["lcr_min"] * nco - 1e-6             # LCR
-    assert PARAMS["dur"] @ x * PARAMS["basel_shock"] <= PARAMS["loss_cap_eq"] * 80 + 1e-6
+def test_mbs_negative_convexity():
+    up = price_loss(np.array([0, 0, 0, 0, 0.02]))[0, 4]
+    dn = price_loss(np.array([0, 0, 0, 0, -0.02]))[0, 4]
+    dur_only = PARAMS["dur"][4] * 0.02
+    assert up > dur_only and -dn < dur_only                    # extension risk / capped upside
+
+
+def test_irrbb_shapes():
+    sc = irrbb_scenarios(np.array([0.25, 5.0, 20.0]))
+    assert np.allclose(sc[0], 0.02) and np.allclose(sc[1], -0.02)
+    assert sc[2][0] < 0 < sc[2][2] and sc[3][0] > 0 > sc[3][2]
+    assert sc[4][0] > sc[4][1] > sc[4][2] > 0
+
+
+def test_lp_respects_all_constraints():
+    inp = toy()
+    sol = solve(inp)
+    assert sol["ok"] and sol["status"] == "ok", sol
+    x, e, b, k = sol["x"], sol["e"], sol["b"], sol["k"]
+    assert abs(x.sum() - b - 100) < 1e-6                                       # identity
+    assert np.all(e <= x + 1e-9)                                               # encumbrance
+    assert b + k <= 20 + (1 - PARAMS["repo_haircut"]) @ e + 1e-6               # collateral
+    assert (x - e) @ PARAMS["hqla_w"] >= 40 - 1e-6                             # LCR
+    for s in range(6):                                                         # survival, all s
+        assert survival_value(x, e, k, inp["scen_dy"][s], 30.0) >= PARAMS["c_min_dep"] * 400 - 1e-6
+    hit = (1 - PARAMS["tax"]) * (price_loss(irrbb_scenarios()) @ x).max()
+    assert hit <= PARAMS["cet1_hit_cap"] * 500 + 1e-6                          # CET1 hit cap
+
+
+def test_infeasible_is_reported_not_hidden():
+    sol = solve(toy(scen_demand=np.full(6, 500.0)))                            # impossible stress
+    assert sol["ok"] and sol["status"] == "HARD_BREACH" and sol["slack"]["survival"] > 1
+
+
+def test_ledger_stock_flow():
+    x, aoci = np.array([30, 10, 20, 20, 20.0]), np.zeros(5)
+    led = ledger_step(x, aoci, b=15, k=5, sell_frac=np.zeros(5), tc=0.01, y0=Y0,
+                      dy=np.array([0, 0.005, 0.01, 0.01, 0.012]), res_rate=0.04, ff=0.039,
+                      d_nf=-7.0, d_rest=0.3)
+    # pool_{t+1} = pool_t + (1 - tax) pnl + dNF + d_rest   (borrowing unchanged)
+    assert abs(led["x"].sum() - (100 + (1 - PARAMS["tax"]) * led["pnl"] - 7.0 + 0.3)) < 1e-9
+    assert led["x"][0] < x[0]                                   # deposit outflow hits cash first
+    assert np.allclose(led["x"][1:] - x[1:], led["aoci"][1:])   # securities move only by price
 
 
 def test_m0_reproduces_actual_equity():

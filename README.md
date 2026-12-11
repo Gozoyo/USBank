@@ -4,15 +4,15 @@ MATH 583 期末项目的扩展：研究对象是 U.S. Bancorp（USB），从原�
 
 | 模块 | 内容 | 状态 |
 |---|---|---|
-| F1 利率曲线预测 | Nelson–Siegel 因子；随机游走 / 远期曲线 / VAR / XGBoost | **v1 完成** |
-| **F2 流动性需求预测** | 跨银行面板，分位数预测；USB 用“全局模型 + 收缩修正” | **首轮实验完成** |
-| C1 资产负债表引擎 | 存量-流量一致，A = L + E 由代码断言，有测试 | **v1 完成** |
-| C2 优化引擎 | CVaR-LP，每季度滚动；策略回测 M0–M4 | **v1 完成** |
+| Model 1 · F1 利率曲线 | Nelson–Siegel 因子；**VAR 对比 XGBoost**，RW 和远期曲线作为基准；输出中心预测和误差扇形 | v3 |
+| Model 2 · F2 流动性需求 | **以利率情景为条件**的存款分位数（线性 / XGB），向大银行借数据，考虑发布延迟 | v3 |
+| Model 3 · C1 资产负债表 | 显式现金流记账，A = L + E 每季度断言；NII、AOCI、CET1（含 / 不含 AOCI） | v3 |
+| Model 4 · C2 优化 | max 经济回报，s.t. 对所有情景 s 满足 C(x,s) ≥ C_min、LCR、抵押品、交易规模、CET1 冲击上限；5 档资产（含 MBS）；违规单独报告 | v3 |
 
-- 设计文档：[docs/design.md](docs/design.md)
-- **系统 v1 报告（F1/C1/C2/回测）**：[docs/system_v1_report.md](docs/system_v1_report.md)
-- F2 实验报告：[docs/f2_experiment_report.md](docs/f2_experiment_report.md)
-- 文献笔记：[docs/literature.md](docs/literature.md)
+- **系统 v3 报告（最新）**：[docs/system_v3_report.md](docs/system_v3_report.md)
+- 系统 v2 报告（F1 文献调研、F2 精简）：[docs/system_v2_report.md](docs/system_v2_report.md)
+- 系统 v1 报告：[docs/system_v1_report.md](docs/system_v1_report.md)
+- 设计文档：[docs/design.md](docs/design.md) · F2 实验报告：[docs/f2_experiment_report.md](docs/f2_experiment_report.md) · 文献：[docs/literature.md](docs/literature.md)
 
 ## 复现
 
@@ -23,11 +23,17 @@ python src/build_panel.py           # data/processed/panel.csv
 python src/f2_experiment.py dev     # 滚动回测，目标季度 2015Q1–2025Q4（约 4 分钟）
 python src/f2_experiment.py holdout # 冻结于 2025Q4，2026Q1–Q3，只运行一次
 python src/f2_analysis.py           # 显著性检验、图
+python src/f2_core_table.py         # 核心方程系数表
 python src/f1_rates.py dev          # F1 滚动回测（约 1 分钟）
 python src/f1_rates.py holdout      # F1 2026 留出期，只运行一次
+python src/collect_data.py usb_extra # USBNA 抵押品、RWA、CET1、证券结构
+python src/f2_conditional.py dev    # F2 条件预测（F1→F2 传导）
+python src/f2_conditional.py holdout
 python src/backtest.py dev          # C1+C2 策略回测，2022Q3–2025Q3
 python src/backtest.py holdout      # 2025Q4–2026Q2，只运行一次
-python src/backtest.py dev stress_overlay=1.0   # 敏感性分析示例
+python src/backtest.py dev loan_lendable=0.1 c_min_dep=0.05   # 抵押品稀缺（敏感性分析）
+python src/backtest.py holdout loan_lendable=0.1 c_min_dep=0.05
+python src/bt_robustness.py         # 按季度 block bootstrap（基准 + 抵押品稀缺）
 python src/bt_figure.py
 python tests/test_alm.py
 ```

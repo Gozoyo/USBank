@@ -11,6 +11,14 @@ Target y = log deposit growth t -> t+1 (%). Quantiles TAUS. Models:
   GX+ pooled quantile XGBoost with USB in the training data          global, ML
   B   GL + shrunk USB-specific offset (partial pooling)              approach B
   D   GX + shrunk USB-specific offset (global model + local fix)     approach D
+Core (explainable) family, used in the main text: ONE linear quantile-regression equation with
+8 economically motivated drivers (X_CORE), estimated three ways that differ only in whose data
+is borrowed:
+  CL  USB only                                                        local
+  CP  all peers (USB left out)                                        pooled
+  CB  large peers only (assets >= $100bn at the time, USB left out)   pooled, similar banks
+  CB+ CB + shrunk USB offset                                          partial pooling
+The models above (U1..D) are kept as the appendix / robustness set.
 Hyperparameters are fixed a priori (no tuning on any test quarter).
 """
 from __future__ import annotations
@@ -46,6 +54,11 @@ MACRO_X = ["ff", "d_ff", "ff_cum4", "t10y", "d_t10y", "slope", "vix", "brent_chg
 INTER_X = ["unins_x_dff", "unins_x_cum", "nib_x_cum", "sec_x_dt10"]
 X_ALL = BANK_X + MACRO_X + INTER_X
 X_USB = ["g_lag1", "d_ff", "ff_cum4", "slope"]
+# Core drivers: momentum, run-prone funding, uninsured x rate hikes (2022-23 channel),
+# non-interest-bearing deposits x cumulative hikes (disintermediation), size, capital,
+# policy cycle, market stress.
+X_CORE = ["g_lag1", "unins_sh", "unins_x_dff", "nib_x_cum", "log_assets", "eq_ta", "ff_cum4", "vix"]
+BIG = np.log(1e8)     # $100bn in thousands
 XGB_PARAMS = dict(objective="reg:quantileerror", quantile_alpha=np.array(TAUS), n_estimators=300,
                   learning_rate=0.05, max_depth=3, subsample=0.8, colsample_bytree=0.8,
                   min_child_weight=20, tree_method="hist", random_state=0)
@@ -113,6 +126,14 @@ def fit_models(train: pd.DataFrame) -> dict:
     gxp = xgb.XGBRegressor(**XGB_PARAMS).fit(clip_all.transform(train[X_ALL], scale=False), train["y"])
     m["GX+"] = (clip_all, gxp)
 
+    # Core family: same equation, different data.
+    for name, d in [("CP", peers), ("CB", peers[peers["log_assets"] >= BIG])]:
+        cc = Clipper().fit(d[X_CORE])
+        m[name] = (cc, {t: fit_qr(cc.transform(d[X_CORE]), d["y"], t) for t in TAUS})
+    if len(usb) >= 20:
+        cc = Clipper().fit(usb[X_CORE])
+        m["CL"] = (cc, {t: fit_qr(cc.transform(usb[X_CORE]), usb["y"], t) for t in TAUS})
+
     m["U1"] = {t: float(np.quantile(usb["y"], t)) for t in TAUS} if len(usb) else None
     if len(usb) >= 20:
         cu = Clipper().fit(usb[X_USB])
@@ -130,6 +151,11 @@ def predict(m: dict, rows: pd.DataFrame) -> dict[str, np.ndarray]:
     out["GX"] = np.asarray(gx.predict(clip.transform(rows[X_ALL], scale=False))).reshape(len(rows), -1)
     clip, gxp = m["GX+"]
     out["GX+"] = np.asarray(gxp.predict(clip.transform(rows[X_ALL], scale=False))).reshape(len(rows), -1)
+    for name in ["CP", "CB", "CL"]:
+        if m.get(name):
+            cc, par = m[name]
+            Xc = cc.transform(rows[X_CORE])
+            out[name] = np.column_stack([predict_qr(par[t], Xc) for t in TAUS])
     if m.get("U1"):
         out["U1"] = np.tile([m["U1"][t] for t in TAUS], (len(rows), 1))
     if m.get("U2"):
@@ -163,7 +189,7 @@ def run(mode: str) -> None:
     usb_hist = pd.DataFrame(columns=["model", "y"] + [f"q{t}" for t in TAUS])
     if mode == "holdout":  # offsets use the frozen dev-period USB forecast errors
         dev = pd.read_csv(RES / "f2_usb_predictions_dev.csv")
-        usb_hist = dev[dev["model"].isin(["GL", "GX"])]
+        usb_hist = dev[dev["model"].isin(["GL", "GX", "CB"])]
 
     fitted, fit_year = None, None
     for tq in targets:
@@ -178,7 +204,7 @@ def run(mode: str) -> None:
         preds = predict(fitted, rows)
 
         # Panel-wide evaluation (all banks incl. USB) for the global models vs bank-local naive.
-        for name in ["GL", "GX"]:
+        for name in ["GL", "GX", "CP"]:
             for j, t in enumerate(TAUS):
                 panel_rows.append(pd.DataFrame({"target_qtr": tq, "CERT": rows["CERT"].values,
                                                 "model": name, "tau": t, "y": rows["y"].values,
@@ -199,7 +225,7 @@ def run(mode: str) -> None:
                 usb_rows.append({"target_qtr": tq, "model": name, "y": y,
                                  **{f"q{t}": P[i, j] for j, t in enumerate(TAUS)}})
             past = usb_hist[usb_hist["target_qtr"].map(qkey) <= cutoff] if len(usb_hist) else usb_hist
-            for name, base in [("B", "GL"), ("D", "GX")]:
+            for name, base in [("B", "GL"), ("D", "GX"), ("CB+", "CB")]:
                 off = shrunk_offset(past, base)
                 q = np.sort(preds[base][i] + off)
                 usb_rows.append({"target_qtr": tq, "model": name, "y": y,
@@ -250,7 +276,7 @@ def summarise(usb_df: pd.DataFrame, panel_df: pd.DataFrame, mode: str) -> None:
         st_df = pd.DataFrame(out)
         st_df.to_csv(RES / "f2_stress_2023Q1.csv", index=False)
         print("\n2023Q1 stress check\n", st_df.round(3).to_string(index=False))
-    meta = {"mode": mode, "taus": TAUS, "shrink_k": SHRINK_K, "freeze": FREEZE, "xgb": {
+    meta = {"mode": mode, "taus": TAUS, "shrink_k": SHRINK_K, "x_core": X_CORE, "freeze": FREEZE, "xgb": {
         k: (v.tolist() if isinstance(v, np.ndarray) else v) for k, v in XGB_PARAMS.items()}}
     (RES / f"f2_meta_{mode}.json").write_text(json.dumps(meta, indent=2))
 

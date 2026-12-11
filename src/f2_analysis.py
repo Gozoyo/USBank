@@ -46,20 +46,21 @@ def tests() -> pd.DataFrame:
             pt["loss"] = pinball(pt["y"], pt["q"], t)
             w = pt.pivot_table(index=["target_qtr", "CERT"], columns="model", values="loss").dropna()
             byq = w.groupby(level=0).mean()
-            for a in ["GX", "GL"]:
+            for a in ["GX", "GL", "CP"]:
                 d = (byq[a] - byq["LOCAL"]).values
                 rows.append({"sample": mode, "scope": "all banks", "tau": t, "compare": f"{a} - LOCAL",
                              "mean_loss_diff": d.mean(), "nw_t": nw_t(d), "n_quarters": len(d)})
-        # USB: D and B vs U2 (best local) per quarter.
+        # USB: appendix models vs U2 (best local); core models vs U1 (no-model local benchmark).
         u = pd.read_csv(RES / f"f2_usb_predictions_{mode}.csv")
         if mode == "dev":
             u = u[u["target_qtr"] >= "2015Q1"]
         for t in TAUS:
             u["loss"] = pinball(u["y"], u[f"q{t}"], t)
             w = u.pivot_table(index="target_qtr", columns="model", values="loss")
-            for a in ["D", "B", "GX"]:
-                d = (w[a] - w["U2"]).dropna().values
-                rows.append({"sample": mode, "scope": "USB", "tau": t, "compare": f"{a} - U2",
+            for a, base in [("D", "U2"), ("B", "U2"), ("GX", "U2"),
+                            ("CL", "U1"), ("CB", "U1"), ("CB+", "U1")]:
+                d = (w[a] - w[base]).dropna().values
+                rows.append({"sample": mode, "scope": "USB", "tau": t, "compare": f"{a} - {base}",
                              "mean_loss_diff": d.mean(), "nw_t": nw_t(d) if len(d) > 5 else np.nan,
                              "n_quarters": len(d)})
     out = pd.DataFrame(rows)
@@ -76,9 +77,10 @@ def usb_2023_and_fan() -> None:
     print(sel.round(2).to_string(index=False))
 
     fig, axes = plt.subplots(1, 3, figsize=(15, 4), sharey=True)
-    for ax, name, title in zip(axes, ["U2", "GX", "D"],
-                               ["U2: USB-only quantile regression", "GX: peers-only quantile XGBoost",
-                                "D: peers model + shrunk USB offset"]):
+    for ax, name, title in zip(axes, ["U1", "CB", "CB+"],
+                               ["U1: USB's own history (no model)",
+                                "CB: core equation, large peers only",
+                                "CB+: CB + shrunk USB offset"]):
         g = u[(u["model"] == name) & (u["target_qtr"] >= "2015Q1")].sort_values("target_qtr")
         x = np.arange(len(g))
         ax.fill_between(x, g["q0.05"], g["q0.5"], color="#9ecae1", alpha=0.6, label="5%-50% band")
