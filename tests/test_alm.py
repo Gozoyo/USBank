@@ -136,6 +136,49 @@ def test_attribution_flags_binding_constraints():
         assert a["slack"] > -1e-6 and a["shadow"] > -1e-6                        # signs
 
 
+
+
+# ------------------------------------------------------------------ v6
+from alm_mp import solve_mp  # noqa: E402
+
+
+def mp_toy(**kw):
+    return dict(toy(**kw), eq=10.0, cet1=40.0, mbs_ref=20.0)
+
+
+def test_mp_horizon1_equals_single_period():
+    old = PARAMS["mp_horizon"]
+    PARAMS["mp_horizon"] = 1
+    try:
+        a, b = solve(toy()), solve_mp(mp_toy())
+    finally:
+        PARAMS["mp_horizon"] = old
+    assert abs(a["exp_ret"] - a["tc"] - (b["exp_ret"] - b["tc"])) < 1e-8
+
+
+def test_mp_plan_is_stock_flow_consistent():
+    sol = solve_mp(mp_toy())
+    assert sol["ok"] and sol["status"] == "ok"
+    for tau, p in enumerate(sol["plan"]):
+        assert abs(p["x"].sum() - p["b"] - p["E"] - 90.0) < 1e-6              # pool identity
+        if tau:                                                                 # equity roll
+            prev = sol["plan"][tau - 1]
+            assert abs(p["E"] - prev["E"] - (1 - PARAMS["tax"]) * prev["pnl"]) < 1e-6
+
+
+def test_mp_value_of_planning_nonnegative():
+    sp = solve(toy())
+    free, fixed = solve_mp(mp_toy()), solve_mp(dict(mp_toy(), fix0=sp))
+    assert fixed["ok"] and free["plan_value"] >= fixed["plan_value"] - 1e-8
+
+
+def test_dedication_and_immunization():
+    d = solve(dict(toy(), dedicate=True))
+    assert d["x"][0] + d["x"][1] - d["e"][1] >= 30.0 + PARAMS["c_min_dep"] * 400 - 1e-6
+    m = solve(dict(toy(), immunize=True))
+    assert abs(PARAMS["dur"] @ m["x"] - PARAMS["dur"][3] * m["h"] - 0.25 * m["b"]) < 1e-6
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

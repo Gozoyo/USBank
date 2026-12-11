@@ -194,6 +194,20 @@ def solve(inp: dict) -> dict:
     r = row(); r[I["h"]] = 1; r[3] = -P["swap_max_share"]; r[4] = -P["swap_max_share"]   # hedge
     Aub.append(r); bub.append(0.0); names.append("hedge")                # only designated items
 
+    # Classical benchmarks (v6), off unless the input asks for them:
+    # bond dedication: the stressed 90-day demand is pre-funded by cash that is in hand or matures
+    #   inside the horizon (reserves + unencumbered T-bills), so no bond sale or new borrowing is
+    #   needed: x_res + x_bill - e_bill >= max_s D(s) + C_min           (cash-flow matching)
+    # immunization: the modelled book's net dollar duration is zero, so its value does not move
+    #   under a parallel shift: sum_i dur_i x_i - dur_5y h - dur_b b = 0, dur_b = 0.25 (Redington,
+    #   first order; liabilities outside the pool are exogenous and not immunised)
+    if inp.get("dedicate"):
+        r = row(); r[0] = -1; r[1] = -1; r[I["e"]] = 1
+        Aub.append(r); bub.append(-(float(np.max(inp["scen_demand"])) + c_min)); names.append("dedication")
+    if inp.get("immunize"):
+        r = row(); r[:nb] = P["dur"]; r[I["h"]] = -P["dur"][3]; r[I["b"]] = -0.25
+        Aeq.append(r); beq.append(0.0)
+
     # Lexicographic phases, so that regulatory and survival constraints are HARD in the
     # mathematical sense: phase 1 has every slack fixed at 0. Only if that LP is infeasible
     # may internal limits (turnover, CET1 hit) be exceeded (phase 2, flagged); only if that is

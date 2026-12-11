@@ -41,6 +41,7 @@ from scipy.interpolate import RegularGridInterpolator
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from alm import (BUCKETS, IRRBB_NAMES, PARAMS, check_identity, irrbb_scenarios,  # noqa: E402
                  cet1_shock_loss, execute_liquidity, ledger_step, lcr, price_loss, solve, survival_value, swap_value)
+from alm_mp import solve_mp  # noqa: E402
 from f1_rates import fit_factors, load_curve, ns_curve  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -55,6 +56,9 @@ STRATS = {  # name: (F1 centre model, F1 error model, F2 model, rate-linked depo
     "XGB-XGB": ("XGB", "XGB", "XGB", True), "VAR-LIN": ("VAR", "VAR", "LIN", True),
     "XGB-LIN": ("XGB", "XGB", "LIN", True), "VAR-XGB-0": ("VAR", "VAR", "XGB", False),
     "FWD-XGB": ("FWD", "RW", "XGB", True),
+    "VAR-XGB-MP": ("VAR", "VAR", "XGB", True),   # same inputs, multi-period C2 (alm_mp, v6)
+    "DED": ("VAR", "VAR", "XGB", True),          # + bond dedication of the stressed demand (v6)
+    "IMM": ("VAR", "VAR", "XGB", True),          # + duration immunization of the book (v6)
 }
 ORDER = ["M0", "M1"] + list(STRATS)
 # v5 switches (CLI key=value overrides; defaults = v5 main configuration)
@@ -337,12 +341,26 @@ def run(mode: str, tag: str = "") -> None:
                 sc = scenario_set(t, f0, f1, f1m, errm, f2m, link, grid, b_t["dep"], cal["nondep"])
                 inp = dict(base, pool_fixed=b_t["nf"] + s["eq"], x_prev=x_prev,
                            exp_dy=sc["exp_dy"], scen_dy=sc["scen_dy"], scen_demand=sc["demand"])
-                sol = solve(inp)
+                if m.endswith("-MP"):
+                    inp.update(eq=s["eq"], cet1=b_t["cet1"] + s["earn_gap"],
+                               mbs_ref=m0_holdings(b_t)[0][4])
+                    sol = solve_mp(inp)
+                    sp = solve(inp)                  # value of planning vs the one-quarter LP
+                    fx = solve_mp(dict(inp, fix0=sp)) if sp["ok"] else {"ok": False}
+                    if sol["phase"] == 1 and fx.get("ok") and fx["phase"] == 1:
+                        info["mp_value_bn"] = sol["plan_value"] - fx["plan_value"]
+                        info["mp_dx_bn"] = float(np.abs(sol["x"] - sp["x"]).sum() / 2)
+                else:
+                    sol = solve(dict(inp, dedicate=m == "DED", immunize=m == "IMM"))
                 if not sol["ok"]:
                     raise RuntimeError(f"{m} {t}: {sol['msg']}")
                 x, e, b, k, tc, sell = sol["x"], sol["e"], sol["b"], sol["k"], sol["tc"], sol["sell"]
                 h = sol["h"]
                 info["status"] = sol["status"]
+                for tau, pl in enumerate(sol.get("plan", [])):      # C2-MP: the H-quarter plan
+                    info.update({f"plan{tau}_pnl": pl["pnl"], f"plan{tau}_equity": pl["E"],
+                                 f"plan{tau}_mbs": pl["x"][4], f"plan{tau}_res": pl["x"][0],
+                                 f"plan{tau}_swap": pl["h"], f"plan{tau}_borrow": pl["b"]})
                 info.update({f"lam_{c}": v for c, v in zip("LSC", sc["lam"])})
                 for cn, a in sol["attrib"].items():
                     info.update({f"att_{cn}_slack": a["slack"], f"att_{cn}_shadow": a["shadow"],
@@ -365,7 +383,10 @@ def run(mode: str, tag: str = "") -> None:
                 "encumbered": e.sum(), "borrow": b, "contingent": k,
                 "collateral_room": b_t["lendable"] + float((1 - PARAMS["repo_haircut"]) @ e) - b - k,
                 "dur_pool": float(PARAMS["dur"] @ x) / x.sum(),
-                "cet1_hit_irrbb_bp": 1e4 * cet1_shock_loss(x, h) / b_t["rwa"]})
+                "cet1_hit_irrbb_bp": 1e4 * cet1_shock_loss(x, h) / b_t["rwa"],
+                "cet1_dec_bn": b_t["cet1"] + s["earn_gap"],
+                "cet1_post_shock_pct": 100 * (b_t["cet1"] + s["earn_gap"] - cet1_shock_loss(x, h))
+                / (b_t["rwa"] + PARAMS["rw"][4] * (x[4] - m0_holdings(b_t)[0][4]))})
             if sc is not None:
                 info["min_dep_q05"] = float(sc["g_q"].min())
                 info["max_demand"] = float(sc["demand"].max())
