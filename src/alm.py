@@ -62,6 +62,11 @@ PARAMS = {
     "swap_spread": 0.0,          # 5y swap rate - 5y Treasury yield
     "mbs_spread_shock": 0.0054,  # MBS-Treasury spread widening added to every stress scenario:
                                  # 95th pct of quarterly changes 2002-2014 (before any test window)
+    "cash_min": 0.0,             # execution module: reserves may never fall below this ($bn), C_t >= 0
+    "exec_repo_avail": 1.0,      # share of secured-funding capacity usable in execution (0 = repo
+                                 # and FHLB markets shut, e.g. March 2020 stress; robustness)
+    "exec_sale_cost": 0.0,       # extra cost per $ of a FORCED sale, as a share of sale_haircut
+                                 # (0 = only bid-ask; 1 = full fire-sale discount; robustness)
     "pen_hard": 1e3,             # penalty per $ of regulatory / survival shortfall
     "pen_soft": 1e1,             # penalty per $ of internal-limit breach
 }
@@ -152,6 +157,8 @@ def solve(inp: dict) -> dict:
     c[I["s_trade"]] = c[I["s_cet1"]] = P["pen_soft"]
 
     Aeq, beq, Aub, bub = [], [], [], []
+    names = []                                       # constraint group of each A_ub row
+
 
     def row():
         return np.zeros(nv)
@@ -162,13 +169,13 @@ def solve(inp: dict) -> dict:
         Aeq.append(r); beq.append(inp["x_prev"][1 + j])
     for j in range(ns):                                              # e <= x
         r = row(); r[I["e"] + j] = 1; r[1 + j] = -1
-        Aub.append(r); bub.append(0.0)
+        Aub.append(r); bub.append(0.0); names.append("encumbrance")
     r = row(); r[I["b"]] = 1; r[I["k"]] = 1                         # collateral
     r[I["e"]:I["e"] + ns] = -(1 - P["repo_haircut"][SEC])
-    Aub.append(r); bub.append(inp["lendable"])
+    Aub.append(r); bub.append(inp["lendable"]); names.append("collateral")
     r = row(); r[:nb] = -P["hqla_w"]; r[I["e"]:I["e"] + ns] = P["hqla_w"][SEC]   # LCR
     r[I["s_lcr"]] = -1
-    Aub.append(r); bub.append(inp["hqla_ex"] - P["lcr_min"] * inp["nco"])
+    Aub.append(r); bub.append(inp["hqla_ex"] - P["lcr_min"] * inp["nco"]); names.append("lcr")
     c_min = P["c_min_dep"] * inp["dep"]
     for s in range(S):                                               # survival, every s
         v, margin = survival_coeffs(inp["scen_dy"][s])
@@ -177,15 +184,15 @@ def solve(inp: dict) -> dict:
         r[I["k"]] = -1
         r[I["h"]] = -min(swap_value(inp["scen_dy"][s]), 0.0)                   # margin outflow
         r[I["s_surv"] + s] = -1
-        Aub.append(r); bub.append(-(inp["scen_demand"][s] + c_min))
+        Aub.append(r); bub.append(-(inp["scen_demand"][s] + c_min)); names.append("survival")
     r = row(); r[I["buy"]:I["buy"] + ns] = 1; r[I["s_trade"]] = -1     # turnover
-    Aub.append(r); bub.append(P["max_trade"] * max(inp["x_prev"][SEC].sum(), 1.0))
+    Aub.append(r); bub.append(P["max_trade"] * max(inp["x_prev"][SEC].sum(), 1.0)); names.append("turnover")
     for lrow, dyj in zip(price_loss(stressed(irrbb_scenarios())), irrbb_scenarios()):  # CET1 hit
         r = row(); r[:nb] = (1 - P["tax"]) * lrow; r[I["h"]] = -(1 - P["tax"]) * swap_value(dyj)
         r[I["s_cet1"]] = -1
-        Aub.append(r); bub.append(P["cet1_hit_cap"] * inp["rwa"])
+        Aub.append(r); bub.append(P["cet1_hit_cap"] * inp["rwa"]); names.append("cet1")
     r = row(); r[I["h"]] = 1; r[3] = -P["swap_max_share"]; r[4] = -P["swap_max_share"]   # hedge
-    Aub.append(r); bub.append(0.0)                                       # only designated items
+    Aub.append(r); bub.append(0.0); names.append("hedge")                # only designated items
 
     # Lexicographic phases, so that regulatory and survival constraints are HARD in the
     # mathematical sense: phase 1 has every slack fixed at 0. Only if that LP is infeasible
@@ -211,9 +218,102 @@ def solve(inp: dict) -> dict:
     sl = {"lcr": z[I["s_lcr"]], "survival": z[I["s_surv"]:].max() if S else 0.0,
           "trade": z[I["s_trade"]], "cet1": z[I["s_cet1"]]}
     status = {1: "ok", 2: "limit_exceeded", 3: "HARD_BREACH"}[phase]
-    return {"ok": True, "x": z[:nb], "e": e, "b": z[I["b"]], "k": z[I["k"]], "h": z[I["h"]], "buy": buy,
+    att = attribution(res, A_ub, b_ub, names, inp, z)
+    return {"attrib": att, "ok": True, "x": z[:nb], "e": e, "b": z[I["b"]], "k": z[I["k"]], "h": z[I["h"]], "buy": buy,
             "sell": sell, "tc": float(P["tc"][SEC] @ (buy + sell)), "exp_ret": float(r_exp @ z[:nb]),
             "slack": sl, "status": status, "phase": phase}
+
+
+def attribution(res, A_ub, b_ub, names, inp, z) -> dict:
+    """Constraint attribution of one LP solution, in natural units.
+    slack: distance to the limit; shadow: gain in expected quarterly return ($mn) from relaxing
+    the constraint by one natural unit (= loss from tightening it); binding: slack ~ 0 and
+    shadow > 0. Duals are HiGHS marginals d(objective)/d(rhs); objective = -return ($bn)."""
+    P = PARAMS
+    names = np.array(names)
+    sl = b_ub - A_ub @ z
+    gain = -np.asarray(res.ineqlin.marginals)           # >= 0: return gained per $bn relaxed
+    g = lambda n: (sl[names == n], gain[names == n])   # noqa: E731
+    out = {}
+    s_, d_ = g("lcr")
+    out["lcr"] = {"slack": s_.min() / inp["nco"], "unit": "LCR points",
+                  "shadow": 1e3 * d_.sum() * inp["nco"] * 0.10, "shadow_unit": "$mn per +10pp LCR_min"}
+    s_, d_ = g("survival")
+    out["survival"] = {"slack": s_.min(), "unit": "$bn", "shadow": 1e3 * d_.sum() * 0.01 * inp["dep"],
+                       "shadow_unit": "$mn per +1pp deposit outflow in every scenario"}
+    s_, d_ = g("cet1")
+    out["cet1"] = {"slack": 1e4 * s_.min() / inp["rwa"], "unit": "bp of RWA",
+                   "shadow": 1e3 * d_.sum() * inp["rwa"] * 0.001, "shadow_unit": "$mn per +10bp cap"}
+    for n in ["collateral", "turnover", "hedge"]:
+        s_, d_ = g(n)
+        out[n] = {"slack": s_.min(), "unit": "$bn", "shadow": 1e3 * d_.sum(), "shadow_unit": "$mn per $1bn"}
+    floor = P["res_floor_dep"] * inp["dep"]
+    out["cash_floor"] = {"slack": z[0] - floor, "unit": "$bn",
+                         "shadow": 1e3 * float(res.lower.marginals[0]), "shadow_unit": "$mn per $1bn floor"}
+    for v in out.values():
+        v["binding"] = bool(v["slack"] < 1e-6 and v["shadow"] > 1e-6)
+    return out
+
+
+def execute_liquidity(x: np.ndarray, aoci: np.ndarray, b: float, k: float, flows: dict,
+                      res_start: float, lendable: float, ff: float) -> dict:
+    """Liquidity Execution Module (inside C1).
+
+        C(t+1) = C(t) + cash inflows + settled security sales + settled borrowing - cash outflows,
+        and C >= cash_min at every point of the quarter.
+
+    Path assumption (conservative): within the quarter every cash OUTFLOW arrives before any
+    inflow, so the intra-quarter trough is  C_trough = C(t) + sum of negative flows.
+    If C_trough < cash_min the treasury raises the gap by a fixed funding ladder:
+      1. draw the pre-positioned committed line k        (same day)
+      2. sell T-bills                                    (T+1)
+      3. secured borrowing (repo / FHLB) against unencumbered securities and lendable loans,
+         within  b + new <= lendable + sum (1 - repo haircut) x_sec      (same day)
+      4. sell 2y, then 5y notes                          (T+1)
+      5. sell agency MBS                                 (TBA, up to a month: used last)
+    Anything still missing is an UNRESOLVED shortfall (would need the discount window) and is
+    reported, never netted away. Raised cash stays in reserves; the balance sheet is updated
+    (securities down, borrowing up, AOCI of the sold share realised), and costs (bid-ask,
+    optional forced-sale discount, half a quarter of interest on new borrowing) reduce P&L."""
+    P = PARAMS
+    x = x.copy()
+    trough = res_start + sum(v for v in flows.values() if v < 0)
+    need = max(0.0, P["cash_min"] - trough)
+    acts = {"draw_line": 0.0, "sell_bill": 0.0, "borrow": 0.0, "sell_n2y": 0.0, "sell_n5y": 0.0,
+            "sell_mbs": 0.0}
+    cost, realised, d_b = 0.0, 0.0, 0.0
+    sell_frac = np.zeros(5)
+
+    def sell(i: int, amt: float) -> float:
+        nonlocal cost, realised
+        a = min(amt, max(x[i], 0.0))
+        if a <= 0:
+            return 0.0
+        unit = P["tc"][i] + P["exec_sale_cost"] * P["sale_haircut"][i]
+        f = a / x[i]
+        realised += f * aoci[i]
+        sell_frac[i] = 1 - (1 - sell_frac[i]) * (1 - f)
+        aoci[i] *= (1 - f)
+        x[i] -= a
+        x[0] += a
+        cost += unit * a
+        return a
+
+    aoci = aoci.copy()
+    if need > 0:
+        a = min(need, k); acts["draw_line"] = a; d_b += a; x[0] += a; need -= a
+        if need > 0:
+            acts["sell_bill"] = sell(1, need); need -= acts["sell_bill"]
+        cap = P["exec_repo_avail"] * (lendable + float((1 - P["repo_haircut"][SEC]) @ x[SEC])) - (b + d_b)
+        a = min(max(need, 0.0), max(cap, 0.0)); acts["borrow"] = a; d_b += a; x[0] += a; need -= a
+        for i, nm in [(2, "sell_n2y"), (3, "sell_n5y"), (4, "sell_mbs")]:
+            if need > 0:
+                acts[nm] = sell(i, need); need -= acts[nm]
+    # interest on all new borrowing for (on average) half a quarter, paid in cash
+    cost += d_b * (ff + P["borrow_spread"]) * 0.125
+    x[0] -= (1 - P["tax"]) * cost                 # after-tax cash cost
+    return {"x": x, "aoci": aoci, "b": b + d_b, "cost": cost, "realised": realised,
+            "trough": trough, "shortfall": max(need, 0.0), "acts": acts, "raised": sum(acts.values())}
 
 
 def check_identity(pool: float, htm: float, loans: float, oa: float, dep: float, borrow: float,

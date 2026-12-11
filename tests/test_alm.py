@@ -7,7 +7,7 @@ import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
-from alm import (cet1_shock_loss, swap_value, PARAMS, bucket_returns, check_identity, irrbb_scenarios, ledger_step,  # noqa: E402
+from alm import (cet1_shock_loss, execute_liquidity, swap_value, PARAMS, bucket_returns, check_identity, irrbb_scenarios, ledger_step,  # noqa: E402
                  price_loss, solve, survival_value)
 
 Y0 = np.array([0.04, 0.042, 0.04, 0.041, 0.055])
@@ -100,6 +100,40 @@ def test_m0_reproduces_actual_equity():
     p["qtr"] = pd.to_datetime(p["REPDTE"].astype(str)).dt.to_period("Q").astype(str)
     actual = p.set_index("qtr")["EQTOT"] / 1e6
     assert np.allclose(m0.values, actual.reindex(m0.index).values, atol=1e-6)
+
+
+def test_execution_covers_trough_and_keeps_identity():
+    """C(t+1) = C(t) + inflows + settled sales + settled borrowing - outflows, with C >= 0:
+    a 25bn outflow against 5bn of reserves is met by bills first, then secured borrowing,
+    and the pool identity (sum x - b moves only by the after-tax execution cost) holds."""
+    x = np.array([5.0, 8.0, 10.0, 10.0, 30.0])
+    flows = {"coupons_interest": 1.0, "exogenous_net_funding": -25.0}
+    x_end = x.copy(); x_end[0] += sum(flows.values())                    # -19: negative cash
+    ex = execute_liquidity(x_end, np.zeros(5), b=2.0, k=0.0, flows=flows, res_start=5.0,
+                           lendable=10.0, ff=0.04)
+    assert abs(ex["trough"] - (-20.0)) < 1e-9 and ex["shortfall"] == 0
+    assert ex["acts"]["sell_bill"] == 8.0 and abs(ex["acts"]["borrow"] - 12.0) < 1e-9
+    assert ex["x"][0] >= 0
+    lhs = ex["x"].sum() - ex["b"]
+    assert abs(lhs - (x_end.sum() - 2.0 - (1 - PARAMS["tax"]) * ex["cost"])) < 1e-9
+
+
+def test_execution_reports_unresolved_shortfall():
+    x = np.array([0.0, 0.0, 0.0, 0.0, 1.0])
+    flows = {"exogenous_net_funding": -50.0}
+    x_end = x.copy(); x_end[0] -= 50
+    ex = execute_liquidity(x_end, np.zeros(5), b=0.0, k=0.0, flows=flows, res_start=0.0,
+                           lendable=0.0, ff=0.04)
+    assert ex["shortfall"] > 45                                                  # never netted away
+
+
+def test_attribution_flags_binding_constraints():
+    sol = solve(toy(exp_dy=np.array([0, -0.01, -0.01, -0.01, -0.01])))        # rally: wants duration
+    att = sol["attrib"]
+    assert set(att) >= {"lcr", "survival", "cet1", "collateral", "turnover", "hedge", "cash_floor"}
+    assert any(a["binding"] for a in att.values())
+    for a in att.values():
+        assert a["slack"] > -1e-6 and a["shadow"] > -1e-6                        # signs
 
 
 if __name__ == "__main__":

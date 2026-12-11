@@ -1,0 +1,38 @@
+A. AOCI: corr(model, actual) = 0.54, slope = 0.57, n = 46; cum model -17.8 vs actual -2.6 $bn
+   oos 2015Q1-2022Q2: corr 0.84, cum model -15.8 vs actual -10.6
+   dev 2022Q3-2025Q3: corr 0.38, cum model 1.5 vs actual 13.2
+   holdout 2025Q4-2026Q2: corr 0.45, cum model -3.5 vs actual -5.2
+
+B. average balance sheet ($bn unless stated)
+ window                      oos 2015Q1-2022Q2                 dev 2022Q3-2025Q3                 holdout 2025Q4-2026Q2                
+strategy                      USB actual (M0) model (VAR-XGB)   USB actual (M0) model (VAR-XGB)       USB actual (M0) model (VAR-XGB)
+reserves                                27.57           28.27             60.12           18.75                 53.34           14.75
+T-bills                                  0.00            0.00              0.00           21.59                  0.00            8.03
+2y notes                                 6.68            1.94              7.66            0.43                  9.61            3.24
+5y notes                                13.36            0.00             15.31            0.00                 19.23            6.48
+agency MBS                              69.49           78.37             52.66           76.71                 61.62           95.61
+secured borrowing                       10.07            1.02             19.15            0.44                 19.35            3.34
+contingent line                          0.00            0.00              0.00            0.00                  0.00            0.00
+pay-fixed swaps                          0.00           34.83              0.00           38.36                  0.00           48.14
+pledged securities                      11.04            0.00              8.76            0.00                  9.22            0.00
+pool duration (yrs)                      3.94            4.51              2.77            3.75                  3.11            4.40
+LCR                                      1.38            1.37              1.25            1.12                  1.10            1.00
+90d survival margin                     46.48           48.34             52.35           39.41                 52.24           40.02
+IRRBB CET1 hit (bp)                    270.53          212.71            182.75          167.47                201.72          203.63
+CET1 ex AOCI %                          10.50           10.48             12.80           12.87                 12.86           12.70
+CET1 incl AOCI %                        10.26           10.39             12.82           12.80                 12.48           12.52
+reserves at quarter end                 29.38           31.91             61.94           22.26                 54.83           17.85
+min reserves at quarter end             12.09            0.70             30.17            1.71                 47.20            3.78
+
+C. cumulative P&L attribution ($bn, pre-tax)
+ window                                  oos 2015Q1-2022Q2         dev 2022Q3-2025Q3         holdout 2025Q4-2026Q2        
+strategy                                               M0 VAR-XGB                M0 VAR-XGB                    M0 VAR-XGB
+carry (coupons/interest)                            18.88   18.83             22.51   21.08                  4.89    4.92
+funding cost                                        -0.85   -0.11             -3.08   -0.07                 -0.57   -0.10
+contingent fee                                       0.00    0.00              0.00    0.00                  0.00    0.00
+trading cost                                        -0.07   -0.04             -0.01   -0.03                 -0.00   -0.02
+swap net interest                                    0.00   -1.71              0.00    0.81                  0.00   -0.12
+liquidity execution cost                            -0.00   -0.12             -0.00   -0.02                 -0.00   -0.00
+market value change (incl. swap margin)            -19.97  -12.35              1.92    0.83                 -4.46   -2.03
+total pool P&L                                      -2.00    4.50             21.34   22.60                 -0.15    2.65
+saved fig_compare_usb.png

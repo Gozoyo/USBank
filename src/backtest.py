@@ -40,7 +40,7 @@ from scipy.interpolate import RegularGridInterpolator
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from alm import (BUCKETS, IRRBB_NAMES, PARAMS, check_identity, irrbb_scenarios,  # noqa: E402
-                 cet1_shock_loss, ledger_step, lcr, price_loss, solve, survival_value, swap_value)
+                 cet1_shock_loss, execute_liquidity, ledger_step, lcr, price_loss, solve, survival_value, swap_value)
 from f1_rates import fit_factors, load_curve, ns_curve  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -48,7 +48,8 @@ RAW, RES = ROOT / "data" / "raw", ROOT / "results"
 USB = 6548
 TAU_M = np.array([3, 24, 60, 84])           # bucket maturities in months (bill, 2y, 5y, MBS)
 PERIODS = {"dev": ("2022Q3", "2025Q3"), "holdout": ("2025Q4", "2026Q2"),
-           "oos": ("2015Q1", "2022Q2")}   # strict OOS of the decision layer (pre-registered)
+           "oos": ("2015Q1", "2022Q2"),   # strict OOS of the decision layer (pre-registered, v4)
+           "forward": ("2026Q3", "2026Q3")}  # decision recorded before its outcome exists (v5)
 STRATS = {  # name: (F1 centre model, F1 error model, F2 model, rate-linked deposit stress)
     "VAR-XGB": ("VAR", "VAR", "XGB", True),      # MAIN (dev selection: F1 VAR > XGB; F2 XGB > LIN)
     "XGB-XGB": ("XGB", "XGB", "XGB", True), "VAR-LIN": ("VAR", "VAR", "LIN", True),
@@ -56,6 +57,12 @@ STRATS = {  # name: (F1 centre model, F1 error model, F2 model, rate-linked depo
     "FWD-XGB": ("FWD", "RW", "XGB", True),
 }
 ORDER = ["M0", "M1"] + list(STRATS)
+# v5 switches (CLI key=value overrides; defaults = v5 main configuration)
+PARAMS.update({"exec_on": 1.0,          # Liquidity Execution Module on (0 = v4 ledger)
+               "shrink": -1.0,          # F1 shrinkage lambda; -1 = real-time combination weight
+               "lcr_lag": 1.0,          # quarters between LCR disclosure and decision
+               "lcr_proxy_mult": 1.0,   # scale of the frozen pre-2022Q3 outflow rates
+               "lcr_proxy_avg": 0.0})   # 1 = proxy with the 2022Q3-2025Q4 average, not 2022Q3
 
 
 def qnext(q: str, n: int = 1) -> str:
@@ -118,14 +125,18 @@ def lcr_rows() -> pd.DataFrame:
     # Before 2022Q3 the rows are not in our data: the earliest disclosure's RATES (per $ of
     # deposits) are held constant (frozen proxy, flagged lag_ok=False in the log).
     early = pd.period_range("2005Q1", "2022Q2", freq="Q").astype(str)
-    pre = pd.DataFrame([out.iloc[0].values] * len(early), index=early, columns=out.columns)
+    proxy = out.loc[:"2025Q4"].mean() if PARAMS["lcr_proxy_avg"] else out.iloc[0]
+    proxy = proxy.copy()
+    for c in ["nco_rate", "nondep_rate", "dep_runoff_rate"]:
+        proxy[c] *= PARAMS["lcr_proxy_mult"]
+    pre = pd.DataFrame([proxy.values] * len(early), index=early, columns=out.columns)
     return pd.concat([pre, out])
 
 
 def calibration(t: str, bs: pd.DataFrame, L: pd.DataFrame) -> dict:
     """LCR inputs for a decision at t, from the disclosure of t-1 (publication lag)."""
-    tl = qnext(t, -1)
-    lag_ok = qnext(t, -1) >= "2022Q3"            # an actual (lagged) disclosure exists
+    tl = qnext(t, -int(PARAMS["lcr_lag"]))
+    lag_ok = tl >= "2022Q3"                      # an actual (lagged) disclosure exists
     if tl not in bs.index or tl not in L.index:
         tl = t
     r, b_l, b_t = L.loc[tl], bs.loc[tl], bs.loc[t]
@@ -163,8 +174,10 @@ def market() -> pd.DataFrame:
 
 def f1_inputs(mode: str) -> pd.DataFrame:
     f = pd.read_csv(RES / "f1_forecasts_dev.csv")
-    if mode == "holdout":
+    if mode in ("holdout", "forward"):
         f = pd.concat([f, pd.read_csv(RES / "f1_forecasts_holdout.csv")])
+    if mode == "forward":
+        f = pd.concat([f, pd.read_csv(RES / "f1_forecasts_forward.csv")])
     f = f[f["h"] == 3].copy()
     for c in "LSC":
         f[f"err_{c}"] = f[f"r_{c}"] - f[f"f_{c}"]
@@ -176,8 +189,10 @@ class DepositGrid:
 
     def __init__(self, mode: str):
         g = pd.read_csv(RES / "f2c_usb_grid_dev.csv")
-        if mode == "holdout":
+        if mode in ("holdout", "forward"):
             g = pd.concat([g, pd.read_csv(RES / "f2c_usb_grid_holdout.csv")])
+        if mode == "forward":
+            g = pd.concat([g, pd.read_csv(RES / "f2c_usb_grid_forward.csv")])
         self.f = {}
         for (m, tq), h in g.groupby(["model", "target_qtr"]):
             a3, a10 = np.sort(h["d3m"].unique()), np.sort(h["d10"].unique())
@@ -200,7 +215,16 @@ def scenario_set(t: str, f0: np.ndarray, f1: pd.DataFrame, f1m: str, errm: str, 
     origin = str(pd.Period(t, "Q").asfreq("M", "end"))
     row = f1[(f1["origin"] == origin) & (f1["model"] == f1m)]
     centre = row[["f_L", "f_S", "f_C"]].values[0] if len(row) else f0
-    E = f1[(f1["target"] <= origin) & (f1["model"] == errm)][["err_L", "err_S", "err_C"]].values
+    lam = shrink_weights(f1, f1m, origin)
+    centre = f0 + lam * (centre - f0)            # y_used = (1 - lambda) y_current + lambda y_model
+    past = f1[(f1["target"] <= origin) & (f1["model"] == errm)]
+    E = past[["err_L", "err_S", "err_C"]].values
+    if errm == f1m and f1m != "RW":              # errors of the SHRUNK forecast, real time
+        rw = f1[(f1["target"] <= origin) & (f1["model"] == "RW")].set_index("origin")
+        pm = past.set_index("origin").reindex(rw.index).dropna(subset=["f_L"])
+        rw = rw.loc[pm.index]
+        E = np.column_stack([(rw[f"r_{c}"] - rw[f"f_{c}"]) - lam[j] * (pm[f"f_{c}"] - rw[f"f_{c}"])
+                             for j, c in enumerate("LSC")])
     qL, qS = np.quantile(E[:, 0], [0.05, 0.95]), np.quantile(E[:, 1], [0.05, 0.95])
     fan = [centre, centre + [qL[0], 0, 0], centre + [qL[1], 0, 0],
            centre + [0, qS[0], 0], centre + [0, qS[1], 0]]
@@ -216,7 +240,30 @@ def scenario_set(t: str, f0: np.ndarray, f1: pd.DataFrame, f1m: str, errm: str, 
     gq = np.array([grid.q(f2m, tq, a, b, PARAMS["dep_tau"]) for a, b in key_dep])
     demand = np.maximum(0.0, -gq / 100) * dep + nondep
     return {"exp_dy": dy[0], "scen_dy": np.array(dy), "demand": demand, "g_q": gq, "names": names,
-            "key": key}
+            "key": key, "lam": lam}
+
+
+def shrink_weights(f1: pd.DataFrame, f1m: str, origin: str) -> np.ndarray:
+    """Forecast shrinkage toward 'no change' (random walk), one lambda per NS factor.
+    Fixed lambda if PARAMS['shrink'] >= 0. Otherwise the real-time combination weight
+    lambda_k = clip( sum d*e / sum d^2, 0, 1 ), d = model - RW forecast change, e = realised - RW,
+    over forecasts whose target is <= the decision date (no look-ahead; the backtest P&L is
+    never used to pick lambda)."""
+    if f1m in ("RW", "FWD"):
+        return np.ones(3)
+    if PARAMS["shrink"] >= 0:
+        return np.full(3, PARAMS["shrink"])
+    m = f1[(f1["target"] <= origin) & (f1["model"] == f1m)].set_index("origin")
+    rw = f1[(f1["target"] <= origin) & (f1["model"] == "RW")].set_index("origin")
+    j = m.index.intersection(rw.index)
+    if len(j) < 12:
+        return np.full(3, 0.5)
+    lam = []
+    for c in "LSC":
+        d = (m.loc[j, f"f_{c}"] - rw.loc[j, f"f_{c}"]).values
+        e = (rw.loc[j, f"r_{c}"] - rw.loc[j, f"f_{c}"]).values
+        lam.append(float(np.clip((d * e).sum() / max((d * d).sum(), 1e-12), 0, 1)))
+    return np.array(lam)
 
 
 HIST_WORST_DEP = 4.08   # USB's worst quarterly deposit outflow in the data (2022Q4), %
@@ -248,9 +295,12 @@ def run(mode: str, tag: str = "") -> None:
 
     for t in dec_q:
         t1 = qnext(t)
-        if t1 not in bs.index or t1 not in mk.index:
+        realise = t1 in bs.index and t1 in mk.index
+        if not realise and mode != "forward":
             break
-        b_t, b_1, m_t, m_1 = bs.loc[t], bs.loc[t1], mk.loc[t], mk.loc[t1]
+        b_t, m_t = bs.loc[t], mk.loc[t]
+        b_1 = bs.loc[t1] if realise else b_t
+        m_1 = mk.loc[t1] if realise else m_t
         cal = calibration(t, bs, L)
         y0 = np.array([m_t["res_rate"], m_t["y3m"], m_t["y2"], m_t["y5"], m_t["ymbs"]])
         dy_real = np.array([0.0, m_1["y3m"] - m_t["y3m"], m_1["y2"] - m_t["y2"],
@@ -261,6 +311,8 @@ def run(mode: str, tag: str = "") -> None:
                 "dep": b_t["dep"]}
         d_nf = b_1["nf"] - b_t["nf"]
         results = {}
+        if not realise:
+            print(f"forward: {t} decisions recorded; outcome quarter {t1} not yet published")
         for m in ORDER:
             s = st[m]
             info = {"qtr": t, "strategy": m, "status": "ok", "lag_ok": cal["lag_ok"]}
@@ -291,6 +343,10 @@ def run(mode: str, tag: str = "") -> None:
                 x, e, b, k, tc, sell = sol["x"], sol["e"], sol["b"], sol["k"], sol["tc"], sol["sell"]
                 h = sol["h"]
                 info["status"] = sol["status"]
+                info.update({f"lam_{c}": v for c, v in zip("LSC", sc["lam"])})
+                for cn, a in sol["attrib"].items():
+                    info.update({f"att_{cn}_slack": a["slack"], f"att_{cn}_shadow": a["shadow"],
+                                 f"att_{cn}_bind": a["binding"]})
                 info.update({f"slack_{kk}": v for kk, v in sol["slack"].items()})
                 if m == "M1":
                     static = {"w": x / x.sum(), "b_ratio": b / b_t["assets"],
@@ -316,6 +372,10 @@ def run(mode: str, tag: str = "") -> None:
             results[m] = {"x": x, "e": e, "b": b, "k": k, "h": h, "tc": tc, "sell_frac": sell_frac,
                           "info": info}
 
+        if not realise:                      # forward test: decisions only, outcome pending
+            for m in ORDER:
+                log.append({**results[m]["info"], "pnl": np.nan, "outcome": "pending"})
+            break
         # Realise the quarter: M0 first (it defines the bank's other equity changes).
         r0 = results["M0"]
         led0 = ledger_step(r0["x"], st["M0"]["aoci"], r0["b"], 0.0, r0["sell_frac"], r0["tc"], y0,
@@ -326,10 +386,19 @@ def run(mode: str, tag: str = "") -> None:
             r, s = results[m], st[m]
             led = ledger_step(r["x"], s["aoci"], r["b"], r["k"], r["sell_frac"], r["tc"], y0, dy_real,
                               m_t["res_rate"], m_t["ff"], d_nf, d_rest, r["h"])
+            res_pre = led["x"][0]
+            ex = {"cost": 0.0, "realised": 0.0, "b": r["b"], "shortfall": 0.0, "raised": 0.0,
+                  "trough": r["x"][0] + sum(v for v in led["flows"].values() if v < 0), "acts": {}}
+            if PARAMS["exec_on"]:
+                ex = execute_liquidity(led["x"], led["aoci"], r["b"], r["k"], led["flows"], r["x"][0],
+                                       b_t["lendable"], m_t["ff"])
+                led["x"], led["aoci"] = ex["x"], ex["aoci"]
+                led["pnl"] -= ex["cost"]
+                led["realised"] += ex["realised"]
             eq_next = s["eq"] + d_rest + (1 - PARAMS["tax"]) * led["pnl"]
-            gap = led["x"].sum() - r["b"] - (b_1["nf"] + eq_next)           # stock-flow check
+            gap = led["x"].sum() - ex["b"] - (b_1["nf"] + eq_next)          # stock-flow check
             assert abs(gap) < 1e-6, f"{m} {t}: ledger gap {gap}"
-            earn = (1 - PARAMS["tax"]) * (led["nii"] + led["realised"] - r["tc"])
+            earn = (1 - PARAMS["tax"]) * (led["nii"] + led["realised"] - r["tc"] - ex["cost"])
             s["earn_gap"] += earn - earn0
             cet1_ex = b_1["cet1"] + s["earn_gap"]
             aoci_at = (1 - PARAMS["tax"]) * led["aoci"].sum()
@@ -338,14 +407,19 @@ def run(mode: str, tag: str = "") -> None:
                         "d_aoci": led["d_aoci"], "tc": r["tc"], "equity": s["eq"],
                         "cet1_ex_aoci_pct": 100 * cet1_ex / rwa,
                         "cet1_incl_aoci_pct": 100 * (cet1_ex + aoci_at) / rwa,
-                        "reserves_end": led["x"][0],
+                        "reserves_end": led["x"][0], "reserves_end_pre_exec": res_pre,
+                        "cash_trough_pre_exec": ex["trough"], "exec_raised": ex["raised"],
+                        "exec_cost": ex["cost"], "exec_shortfall": ex["shortfall"],
+                        **{f"exec_{kk}": v for kk, v in ex["acts"].items()},
                         **{f"flow_{kk}": v for kk, v in led["flows"].items()}})
-            s.update({"x": led["x"], "e": r["e"], "aoci": led["aoci"], "b": r["b"], "k": r["k"],
+            s.update({"x": led["x"], "e": r["e"], "aoci": led["aoci"], "b": ex["b"], "k": r["k"],
                       "eq": eq_next})
 
     df = pd.DataFrame(log)
-    df.to_csv(RES / f"bt_log_{mode}{tag}.csv", index=False)
-    summarise(df, mode + tag)
+    out_dir(tag).mkdir(exist_ok=True)
+    df.to_csv(out_dir(tag) / f"bt_log_{mode}{tag}.csv", index=False)
+    if mode != "forward":
+        summarise(df, mode + tag)
 
 
 def summarise(df: pd.DataFrame, mode: str) -> None:
@@ -361,6 +435,10 @@ def summarise(df: pd.DataFrame, mode: str) -> None:
             "cum_nii_bn": g["nii"].sum(), "pnl_vol_bn": g["pnl"].std(), "worst_q_pnl_bn": g["pnl"].min(),
             "min_lcr": g["lcr"].min(), "min_survival_margin_bn": g["survival_margin"].min(),
             "min_reserves_end_bn": g["reserves_end"].min(),
+            "min_cash_trough_pre_exec_bn": g["cash_trough_pre_exec"].min(),
+            "exec_q": int((g["exec_raised"] > 1e-9).sum()), "exec_raised_bn": g["exec_raised"].sum(),
+            "exec_cost_mn": 1e3 * g["exec_cost"].sum(),
+            "exec_unresolved_bn": g["exec_shortfall"].sum(),
             "min_cet1_ex_aoci_pct": g["cet1_ex_aoci_pct"].min(),
             "min_cet1_incl_aoci_pct": g["cet1_incl_aoci_pct"].min(),
             "max_cet1_hit_bp": g["cet1_hit_irrbb_bp"].max(),
@@ -373,8 +451,24 @@ def summarise(df: pd.DataFrame, mode: str) -> None:
             "hard_shortfall_bn": float(hard.sum()),
         })
     s = pd.DataFrame(out)
-    s.to_csv(RES / f"bt_summary_{mode}.csv", index=False)
+    s.to_csv(out_dir(mode if "_" in mode else "") / f"bt_summary_{mode}.csv", index=False)
     print(s.round(3).to_string(index=False))
+
+
+def out_dir(tag: str) -> Path:
+    """Main runs go to results/; tagged sensitivity runs to results/runs/."""
+    return RES / "runs" if tag else RES
+
+
+def apply_override(k: str, v: float) -> None:
+    """key=value override; *_mult keys scale array parameters (robustness checks)."""
+    if k == "tc_mult":
+        PARAMS["tc"] = PARAMS["tc"] * v
+    elif k == "mbs_dur_mult":                   # MBS duration and (negative) convexity together
+        PARAMS["dur"] = PARAMS["dur"].copy(); PARAMS["cvx"] = PARAMS["cvx"].copy()
+        PARAMS["dur"][4] *= v; PARAMS["cvx"][4] *= v
+    else:
+        PARAMS[k] = v
 
 
 if __name__ == "__main__":
@@ -382,7 +476,7 @@ if __name__ == "__main__":
     tag = ""
     for arg in sys.argv[2:]:
         k, v = arg.split("=")
-        PARAMS[k] = float(v)
+        apply_override(k, float(v))
         if k == "cet1_hit_cap":
             PARAMS["cet1_hit_cap_explicit"] = 1
         tag += f"_{k}{v}"

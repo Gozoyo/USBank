@@ -16,8 +16,8 @@ import pandas as pd
 RES = Path(__file__).resolve().parents[1] / "results"
 N_BOOT, BLOCK = 5000, 2
 MODE = sys.argv[1] if len(sys.argv) > 1 else "dev"
-CASES = {"base": f"bt_log_{MODE}.csv", "no_swap": f"bt_log_{MODE}_swap_max_share0.csv",
-         "scarce_collateral": f"bt_log_{MODE}_loan_lendable0.1_c_min_dep0.05.csv"}
+CASES = {"base": f"bt_log_{MODE}.csv", "no_swap": f"runs/bt_log_{MODE}_swap_max_share0.csv",
+         "scarce_collateral": f"runs/bt_log_{MODE}_loan_lendable0.1_c_min_dep0.05.csv"}
 
 out = []
 for case, fname in CASES.items():

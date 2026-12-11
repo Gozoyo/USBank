@@ -6,10 +6,11 @@ MATH 583 期末项目的扩展：研究对象是 U.S. Bancorp（USB），从原�
 |---|---|---|
 | Model 1 · F1 利率曲线 | Nelson–Siegel 因子；**VAR 对比 XGBoost**，RW 和远期曲线作为基准；输出中心预测和误差扇形 | v3 |
 | Model 2 · F2 流动性需求 | **以利率情景为条件**的存款分位数（主模型为 XGB，线性方程用于解释），向大银行借数据，考虑发布延迟；1985–2025 年 H.8 长历史检验了存款渠道 | v4 |
-| Model 3 · C1 资产负债表 | 显式现金流记账，A = L + E 每季度断言；NII、AOCI、CET1（含 / 不含 AOCI）；互换的利息与保证金现金流 | v4 |
+| Model 3 · C1 资产负债表 | 显式现金流记账，A = L + E 每季度断言；NII、AOCI、CET1（含 / 不含 AOCI）；互换的利息与保证金现金流；**流动性执行模块**（季内现金 ≥ 0：额度 → 国库券 → 回购/FHLB → 国债 → MBS） | v5 |
 | Model 4 · C2 优化 | max 经济回报，s.t. 对所有情景 s 满足 C(x,s) ≥ C_min、LCR（**硬约束，三阶段字典序 LP**）、抵押品、交易规模、CET1 冲击上限；5 档资产加 pay-fixed 互换（含 MBS 基差冲击） | v4 |
 
-- **系统 v4 报告（最新）**：[docs/system_v4_report.md](docs/system_v4_report.md)：硬约束、利率→存款长历史、互换、**预注册的严格样本外检验**（[docs/oos_preregistration.md](docs/oos_preregistration.md)）、与 USB 真实报表的对比
+- **System v5 report (English, latest)**: [docs/system_v5_report_en.md](docs/system_v5_report_en.md) — Liquidity Execution Module, constraint attribution (slack / shadow price / binding frequency), forecast shrinkage, robustness grid, validation chain and a pre-registered forward test ([docs/forward_test_preregistration.md](docs/forward_test_preregistration.md))
+- 系统 v4 报告：[docs/system_v4_report.md](docs/system_v4_report.md)：硬约束、利率→存款长历史、互换、**预注册的严格样本外检验**（[docs/oos_preregistration.md](docs/oos_preregistration.md)）、与 USB 真实报表的对比
 - 系统 v3 报告：[docs/system_v3_report.md](docs/system_v3_report.md)
 - 系统 v2 报告（F1 文献调研、F2 精简）：[docs/system_v2_report.md](docs/system_v2_report.md)
 - 系统 v1 报告：[docs/system_v1_report.md](docs/system_v1_report.md)
@@ -41,6 +42,8 @@ python src/f2_variants.py           # v4：F2 模型筛选（只用开发样本�
 python src/backtest.py oos          # v4：预注册的严格 OOS，2015Q1–2022Q2（已运行一次）
 python src/bt_robustness.py oos
 python src/compare_usb.py           # v4：USB 真实报表 vs 模型
+python src/v5_experiments.py        # v5：约束归因、F2 何时起作用、稳健性网格
+python src/forward_test.py          # v5：记录 2026Q3 前瞻决策（结果待 2026Q4 数据）
 python tests/test_alm.py
 ```
 

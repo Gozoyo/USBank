@@ -43,8 +43,8 @@ def draw(dev, hold, name, title):
 
 draw(pd.read_csv(RES / "bt_log_dev.csv"), pd.read_csv(RES / "bt_log_holdout.csv"),
      "fig_bt_strategies.png", "Base case (USB collateral, C_min = 1% of deposits)")
-sc = RES / "bt_log_dev_loan_lendable0.1_c_min_dep0.05.csv"
-sh = RES / "bt_log_holdout_loan_lendable0.1_c_min_dep0.05.csv"
+sc = RES / "runs" / "bt_log_dev_loan_lendable0.1_c_min_dep0.05.csv"
+sh = RES / "runs" / "bt_log_holdout_loan_lendable0.1_c_min_dep0.05.csv"
 if sc.exists() and sh.exists():
     draw(pd.read_csv(sc), pd.read_csv(sh), "fig_bt_scarce_collateral.png",
          "Scarce collateral (lendable 10% of residential loans, C_min = 5% of deposits)")

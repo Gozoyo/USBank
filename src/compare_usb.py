@@ -85,7 +85,9 @@ def main() -> None:
         for m in ["M0", MAIN]:
             g = d[d["strategy"] == m]
             r = {"window": w, "strategy": m, **{k: g[v].sum() for k, v in parts.items()}}
-            r["market value change (incl. swap margin)"] = (g["pnl"].sum() - sum(r[k] for k in parts))
+            r["liquidity execution cost"] = -g["exec_cost"].sum()
+            r["market value change (incl. swap margin)"] = (g["pnl"].sum() - sum(r[k] for k in parts)
+                                                           - r["liquidity execution cost"])
             r["total pool P&L"] = g["pnl"].sum()
             C.append(r)
     C = pd.DataFrame(C)
