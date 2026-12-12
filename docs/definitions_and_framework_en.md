@@ -446,9 +446,11 @@ USB vs the v7 model:
   deposit-duration model.
 - **After-the-fact results.** DED, IMM, VAR-XGB-CF and the v7 main VAR-XGB-MP-CF were
   evaluated after the pre-registered 2015–2022 test. Their results there are descriptive.
-- **Significance tests.** The block-bootstrap significance results (v4/v5) were computed for
-  VAR-XGB. The v7 main differs from it by at most $0.54bn of cumulative P&L and 0.05 of
-  quarterly volatility in any window, but it has not been bootstrapped separately.
+- **Significance tests.** The block bootstrap (`bt_robustness.py`) now includes the v7 main.
+  Against USB (M0) its volatility reduction is significant in both long windows (−0.87
+  [−1.30, −0.27] in 2015–22, −0.43 [−0.75, −0.09] in dev) and its return gain is not.
+  Against the v4/v5 main VAR-XGB, the P&L difference is not significant (−0.54 [−0.98, 0.28]
+  and −0.03 [−0.09, 0.01]). See `usb_vs_model_en.md`, §2.1.
 
 ## 10. Reproduction
 

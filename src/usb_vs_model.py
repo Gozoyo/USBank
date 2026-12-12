@@ -9,7 +9,7 @@ Two layers, each compared with the bank's own existing practice:
                (30-day, fixed rates per deposit class). We compare it, and USB's own history,
                with our F2 quantile forecast against USB's realised quarterly deposit growth.
   2. Strategy layer. USB's actual securities/cash/borrowing book (M0, run through the same
-     ledger) vs the main strategy VAR-XGB: performance, risk, regulatory metrics, behaviour
+     ledger) vs the v7 main strategy VAR-XGB-MP-CF: performance, risk, regulatory metrics, behaviour
      (duration, turnover, hedging, funding) and P&L by rate regime.
 
 Inputs are the result files of earlier steps (no model is re-run).
@@ -29,7 +29,7 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parents[1]
 RAW, RES = ROOT / "data" / "raw", ROOT / "results"
 sys.path.insert(0, str(ROOT / "src"))
-MAIN = "VAR-XGB"
+MAIN = "VAR-XGB-MP-CF"   # v7 main: rolling 4-quarter LP, three constraint layers
 WINDOWS = {"oos": "2015Q1-2022Q2", "dev": "2022Q3-2025Q3", "holdout": "2025Q4-2026Q2"}
 SEC = ["x_bill", "x_n2y", "x_n5y", "x_mbs"]
 
@@ -107,7 +107,9 @@ def metrics(g: pd.DataFrame, ref: pd.DataFrame | None, d5: pd.Series) -> dict:
          "duration_range_net": net_dur(g).max() - net_dur(g).min(),
          "turnover_per_yr": turn, "avg_cash_bills": (g["x_res"] + g["x_bill"]).mean(),
          "avg_mbs": g["x_mbs"].mean(), "avg_borrow": g["borrow"].mean(), "avg_swaps": g["swap_notional"].mean(),
-         "min_reserves_end": g["reserves_end"].min(), "exec_cost_mn": 1e3 * g["exec_cost"].sum()}
+         "min_reserves_end": g["reserves_end"].min(), "exec_cost_mn": 1e3 * g["exec_cost"].sum(),
+         "min_cash_node_d1": g["cash_node_d1"].min(), "min_cash_node_d7": g["cash_node_d7"].min(),
+         "min_cash_node_d30": g["cash_node_d30"].min(), "min_cet1_post_shock": g["cet1_post_shock_pct"].min()}
     nxt = [str(pd.Period(q, "Q") + 1) for q in g["qtr"]]
     move = np.array([d5.get(n, np.nan) - d5.get(q, np.nan) for q, n in zip(g["qtr"], nxt)])
     for lab, mask in [("rising", move > 0.25), ("flat", np.abs(move) <= 0.25), ("falling", move < -0.25)]:
