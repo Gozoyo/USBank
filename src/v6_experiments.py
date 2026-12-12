@@ -36,7 +36,7 @@ from alm import PARAMS, irrbb_scenarios, price_loss, swap_value  # noqa: E402
 from backtest import usb_sheet  # noqa: E402
 
 RES = Path(__file__).resolve().parents[1] / "results"
-STRATS = ["M0", "VAR-XGB", "VAR-XGB-CF", "VAR-XGB-MP", "DED", "IMM"]
+STRATS = ["M0", "VAR-XGB", "VAR-XGB-CF", "VAR-XGB-MP", "VAR-XGB-MP-CF", "DED", "IMM"]
 WINDOWS = {"oos": "2015Q1-2022Q2", "dev": "2022Q3-2025Q3", "holdout": "2025Q4-2026Q2"}
 B = ["res", "bill", "n2y", "n5y", "mbs"]
 # Time-weighted share of each $ that reprices within 12 months (constant balance sheet):
@@ -95,14 +95,14 @@ def main() -> None:
             "survival_margin_pct_dep_min": g["survival_margin_pct_dep"].min()}).reindex(STRATS)
         agg.insert(0, "window", label)
         risk.append(agg.reset_index())
-        for s in ["VAR-XGB", "VAR-XGB-MP"]:
+        for s in ["VAR-XGB", "VAR-XGB-MP", "VAR-XGB-CF", "VAR-XGB-MP-CF"]:
             q = d[d["strategy"] == s]
             row = {"window": label, "strategy": s, "cum_pnl_bn": q["pnl"].sum(),
                    "pnl_vol_bn": q["pnl"].std(), "worst_q_bn": q["pnl"].min(),
                    "turnover_bn": float(q[["x_bill", "x_n2y", "x_n5y", "x_mbs"]].diff().abs().sum().sum()),
                    "avg_mbs_bn": q["x_mbs"].mean(), "avg_swap_bn": q["swap_notional"].mean(),
                    "hard_breach_q": int((q["status"] == "HARD_BREACH").sum())}
-            if s.endswith("-MP"):
+            if "-MP" in s:
                 row.update({"value_of_planning_mn_avg": 1e3 * q["mp_value_bn"].mean(),
                             "value_of_planning_mn_max": 1e3 * q["mp_value_bn"].max(),
                             "plan_pnl_4q_bn_avg": q[[f"plan{t}_pnl" for t in range(4)]].sum(axis=1).mean(),
@@ -114,15 +114,14 @@ def main() -> None:
         p = RES / "runs" / f
         if p.exists():
             s = pd.read_csv(p).set_index("strategy")
-            mp.append({"window": "sensitivity " + tag, "strategy": "VAR-XGB-MP",
-                       "cum_pnl_bn": s.loc["VAR-XGB-MP", "cum_pnl_bn"],
-                       "pnl_vol_bn": s.loc["VAR-XGB-MP", "pnl_vol_bn"],
-                       "worst_q_bn": s.loc["VAR-XGB-MP", "worst_q_pnl_bn"],
-                       "sp_cum_pnl_bn": s.loc["VAR-XGB", "cum_pnl_bn"]})
+            for a, sp in [("VAR-XGB-MP", "VAR-XGB"), ("VAR-XGB-MP-CF", "VAR-XGB-CF")]:
+                mp.append({"window": "sensitivity " + tag, "strategy": a,
+                           "cum_pnl_bn": s.loc[a, "cum_pnl_bn"], "pnl_vol_bn": s.loc[a, "pnl_vol_bn"],
+                           "worst_q_bn": s.loc[a, "worst_q_pnl_bn"], "sp_cum_pnl_bn": s.loc[sp, "cum_pnl_bn"]})
     bench = []
     for w, label in WINDOWS.items():
         d = pd.read_csv(RES / f"bt_log_{w}.csv")
-        for s in ["M0", "VAR-XGB", "VAR-XGB-CF", "DED", "IMM"]:
+        for s in ["M0", "VAR-XGB", "VAR-XGB-CF", "VAR-XGB-MP-CF", "DED", "IMM"]:
             q = d[d["strategy"] == s]
             dur_net = (q["dur_pool"] * q["pool"] - PARAMS["dur"][3] * q["swap_notional"]) / q["pool"]
             bench.append({"window": label, "strategy": s, "cum_pnl_bn": q["pnl"].sum(),
@@ -146,7 +145,7 @@ def main() -> None:
     pd.DataFrame(tail).to_csv(RES / "v6_tail_beyond_q05.csv", index=False)
     pd.concat(risk).to_csv(RES / "v6_risk_measures.csv", index=False)
     pd.DataFrame(mp).to_csv(RES / "v6_mp_summary.csv", index=False)
-    f = pd.read_csv(RES / "bt_log_forward.csv").set_index("strategy").loc["VAR-XGB-MP"]
+    f = pd.read_csv(RES / "bt_log_forward.csv").set_index("strategy").loc["VAR-XGB-MP-CF"]
     plan = pd.DataFrame([{"stage": t, "quarter": str(pd.Period(f["qtr"], "Q") + t),
                           **{k: f[f"plan{t}_{k}"] for k in ["pnl", "equity", "res", "mbs", "swap", "borrow"]}}
                          for t in range(int(PARAMS.get("mp_horizon", 4)))])

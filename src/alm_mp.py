@@ -24,7 +24,8 @@ Dynamics (equalities)
   equity:    E[0] = E_t,   E[tau] = E[tau-1] + (1 - tax) pnl[tau-1]
   pnl[tau] = R[tau] . x[tau] + swap return . h[tau] - funding . b[tau] - fee . k[tau] - tc[tau]
 Constraints at EVERY stage tau (inequalities)
-  encumbrance, collateral, LCR >= 1, 90-day survival for every scenario s, turnover, CET1-hit
+  encumbrance, collateral, LCR >= 1, 90-day survival for every scenario s (and, with cf_nodes,
+  the payment nodes day 1/7/30 of the cash-flow layer), turnover, CET1-hit
   cap (internal), hedge designation   - all as in alm.solve -  plus the
   post-stress capital floor (regulatory, new):
      CET1_t + (E[tau] - E_t) - after-tax loss(x[tau], h[tau]; IRRBB shock j)
@@ -42,8 +43,8 @@ from __future__ import annotations
 import numpy as np
 from scipy.optimize import linprog
 
-from alm import (PARAMS, SEC, bucket_returns, irrbb_scenarios, price_loss, stressed,
-                 survival_coeffs, swap_value)
+from alm import (CF_DAYS, CF_NODES, PARAMS, SEC, bucket_returns, irrbb_scenarios, price_loss,
+                 stressed, survival_coeffs, swap_value)
 
 PARAMS.setdefault("mp_horizon", 4)       # planning horizon H, quarters
 PARAMS.setdefault("cet1_floor", 0.045)   # post-stress CET1 minimum (4.5%, the regulatory
@@ -126,6 +127,16 @@ def solve_mp(inp: dict) -> dict:
             r[at(tau, "k")] = -1; r[at(tau, "h")] = -min(swap_value(inp["scen_dy"][s]), 0.0)
             r[at(tau, "s_surv", s)] = -1
             Aub.append(r); bub.append(-(inp["scen_demand"][s] + c_min))
+        if inp.get("cf_nodes", P["cf_nodes"]):                                   # payment nodes
+            for n, phi in CF_NODES:
+                av = (CF_DAYS <= n).astype(float)
+                for s in range(S):
+                    v, margin = survival_coeffs(inp["scen_dy"][s])
+                    r = np.zeros(nv); r[at(tau, "x"):at(tau, "x") + 5] = -v * av
+                    r[at(tau, "e"):at(tau, "e") + ns] = (v * av)[SEC] + margin[SEC]
+                    r[at(tau, "k")] = -1; r[at(tau, "h")] = -min(swap_value(inp["scen_dy"][s]), 0.0)
+                    r[at(tau, "s_surv", s)] = -1
+                    Aub.append(r); bub.append(-(phi * inp["scen_demand"][s] + c_min))
         r = np.zeros(nv); r[at(tau, "buy"):at(tau, "buy") + ns] = 1; r[at(tau, "s_trade")] = -1
         if tau == 0:                                                             # turnover
             Aub.append(r); bub.append(P["max_trade"] * max(inp["x_prev"][SEC].sum(), 1.0))

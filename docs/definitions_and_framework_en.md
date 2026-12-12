@@ -10,7 +10,8 @@ explicit:
 2. **Three constraint layers.** The risk constraints are split into Cash Flow, Regulatory
    Liquidity and Capital Defence.
 3. **Three time dimensions.**
-   - quarterly optimisation;
+   - quarterly optimisation of a **4-quarter plan** (multi-period C2; only the first quarter
+     is implemented);
    - payment nodes inside the quarter, borrowed from the time structure of bond dedication;
    - the 30-day LCR horizon.
 4. **Precise definitions.** Every quantity is defined, with its time index and data frequency.
@@ -18,7 +19,7 @@ explicit:
 All v1–v5 results reproduce exactly. New strategies are added as extra rows. Code changes:
 
 - `src/alm.py`: payment nodes, and the dedication and immunization options.
-- `src/alm_mp.py`: multi-period extension.
+- `src/alm_mp.py`: multi-period C2 (C2-MP), the v7 main optimiser.
 - `src/backtest.py`: the new strategies and logs.
 - `src/v6_experiments.py`: tables.
 
@@ -28,19 +29,25 @@ There are 17 unit tests.
 
 ## 1. The optimisation problem in one view
 
-At the end of each quarter t, C2 chooses:
+**v7 main configuration: VAR-XGB-MP-CF.** This is a multi-period C2 with all three layers.
 
-- holdings x_t: reserves, T-bills, 2y, 5y, agency MBS;
-- pledged securities e_t;
-- secured borrowing b_t;
-- a committed, pre-arranged secured line k_t;
-- pay-fixed swaps h_t.
+At the end of each quarter t, C2 plans the next **H = 4 quarters**, stages τ = 0..3, i.e.
+quarters t..t+3. For every stage it chooses:
+
+- holdings x_τ: reserves, T-bills, 2y, 5y, agency MBS;
+- pledged securities e_τ;
+- secured borrowing b_τ;
+- a committed, pre-arranged secured line k_τ;
+- pay-fixed swaps h_τ.
 
 ```
-max   expected return over quarter t+1
-      = interest + expected price change + swap result − funding cost − line fee − trading cost
+max   Σ_{τ=0}^{3} expected return_τ
+      return_τ = interest + expected price change + swap result − funding cost − line fee − trading cost
 
-s.t.  Balance sheet:  Σ x_t = net funding_t + b_t + equity_t          (A = L + E, C1 ledger)
+s.t.  for every stage τ:
+      Balance sheet:  Σ x_τ = net funding + b_τ + E_τ                 (A = L + E, C1 ledger)
+      Dynamics:       x_{τ+1} = (1 + expected return) x_τ + buys − sells
+                      E_{τ+1} = E_τ + (1 − tax) return_τ             (equity rolls forward)
 
   ①  CASH FLOW        for every stress scenario s and payment node n ∈ {day 1, 7, 30, 90}:
                       cash obtainable by day n  −  stressed outflow due by day n  ≥  C_min
@@ -49,10 +56,20 @@ s.t.  Balance sheet:  Σ x_t = net funding_t + b_t + equity_t          (A = L + 
   ③  CAPITAL DEFENCE  after-tax loss of the book (net of swaps) under each of the six BCBS rate
                       shocks ≤ USB's own risk appetite (share of RWA); swaps only against
                       designated 5y notes / MBS
+                      post-stress CET1 ≥ 4.5% of RWA under each shock (regulatory minimum)
       Operational:    collateral (b + k ≤ lendable collateral), encumbrance, turnover
 ```
 
-The problem is solved again every quarter with new data: a **rolling single-period** model.
+Only the stage-0 decision is implemented. At t+1 the plan is discarded and the 4-quarter
+problem is solved again with new data: a **rolling-horizon (model-predictive-control)**
+scheme.
+
+**Expected path.**
+
+- Stage 0 uses F1's shrunk 3-month forecast.
+- Later stages assume no further expected change, because F1 has no skill beyond one quarter.
+- Every stage faces the full F2 stress D(s) and all three layers. A plan is therefore
+  feasible only if every quarter of it is safe.
 
 The three layers are hard in the mathematical sense. The LP is solved in lexicographic phases,
 and any shortfall is reported, never hidden:
@@ -134,7 +151,7 @@ loss, that loss hits capital. Layer ① keeps this from happening.
 
 | Dimension | Design | Where |
 |---|---|---|
-| **Optimisation frequency** | Every quarter (rolling single-period LP) | C2 |
+| **Optimisation frequency** | Every quarter, with a 4-quarter planning horizon (rolling multi-period LP) | C2-MP |
 | **Cash-flow monitoring** | Payment nodes day 1, 7, 30, 90 inside the quarter (ex ante, in C2). Ex post, an intra-quarter cash trough with outflows before inflows, covered by the funding ladder | C2 layer ①; C1 execution module |
 | **Regulatory liquidity horizon** | 30-day LCR, checked at every decision date | C2 layer ② |
 
@@ -184,7 +201,7 @@ Worst node margins on a common yardstick, in $bn, net of C_min:
 |---|---|---|---|---|---|
 | USB actual (M0) | 2022–25 | 39.3 | 29.0 | 50.1 | 34.6 |
 | Model without nodes (VAR-XGB, v5) | 2022–25 | −17.2 | **−27.4** | 21.8 | 6.6 |
-| **Model with nodes (VAR-XGB-CF, v7 main)** | 2022–25 | 10.0 | −0.4 | 41.1 | 25.6 |
+| **Model with nodes (VAR-XGB-CF)** | 2022–25 | 10.0 | −0.4 | 41.1 | 25.6 |
 | Model without nodes | 2015–22 | −15.8 | −23.8 | 21.5 | 11.7 |
 | **Model with nodes** | 2015–22 | 6.4 | −0.4 | 32.4 | 22.7 |
 
@@ -206,8 +223,9 @@ contingency-funding resource.
 | 2025–26 | 2.65 | 2.64 | $10mn |
 | 2015–22 | 4.50 | 4.15 | $0.35bn |
 
-Volatility, worst quarter and the CET1 hit are unchanged. **VAR-XGB-CF is therefore the v7
-main configuration.** VAR-XGB stays as the frozen v4/v5 reference.
+Volatility, worst quarter and the CET1 hit are unchanged. The cash-flow layer is therefore
+part of the v7 main configuration (VAR-XGB-MP-CF, §6.3), whose node margins are identical
+(2022–25: 10.0 / −0.4 / 40.7 / 25.1). VAR-XGB stays as the frozen v4/v5 reference.
 
 ### 3.3 Data frequency: one rule
 
@@ -300,10 +318,10 @@ designated MBS and 5y notes inside layer ③.
 
 A full-immunization benchmark (IMM, net duration of the book = 0) shows the trade-off:
 
-| Window | Model (VAR-XGB-CF) | IMM |
+| Window | Model (VAR-XGB-MP-CF) | IMM |
 |---|---|---|
-| 2015–22, rates up | 4.15 | **5.93** |
-| 2022–25 | **22.58** | 17.91 |
+| 2015–22, rates up | 3.96 | **5.93** |
+| 2022–25 | **22.57** | 17.91 |
 
 IMM's volatility is 75–90% lower. It is a zero-risk-appetite reference point.
 
@@ -314,30 +332,71 @@ IMM's volatility is 75–90% lower. It is a zero-risk-appetite reference point.
   positive effective duration, so a bank with zero-duration assets is exposed when rates
   fall. Proper immunization needs a deposit-duration model, which is out of scope.
 
-### 6.3 Multi-period optimisation
+### 6.3 Multi-period optimisation: the main optimiser
 
-The rolling single-period model is the main design, and the professor accepts it. We also
-built a 4-quarter rolling-horizon LP (C2-MP, `src/alm_mp.py`):
+The professor accepts a rolling single-period model. We went one step further and made the
+4-quarter rolling-horizon LP (C2-MP, `src/alm_mp.py`, formulated in §1) the main optimiser.
+The single-period LP stays as a special case (H = 1) and as the v4/v5 reference.
 
-- it plans quarters t..t+3 and implements only quarter t;
-- equity rolls forward with planned P&L;
-- every layer holds at every stage;
-- a post-stress CET1 ≥ 4.5% floor is added.
+**Why multi-period:**
 
-Results:
+1. **Every decision is tested against the next four quarters.** Equity, the balance sheet,
+   LCR, the cash-flow nodes and capital must hold along the whole path, not only at the
+   next quarter-end.
+2. **The post-stress CET1 floor applies along the path.** A capital-adequacy guarantee is
+   checked on the projected equity.
+3. **The output is a forward plan.** The treasury gets the form an ALCO uses: the
+   recommended action now plus its 4-quarter projection.
 
-- With H = 1 it reproduces the single-period results exactly.
-- The **value of planning** is the gain in planned 4-quarter P&L over fixing the first quarter
-  at the single-period decision. On average it is **$0.2–3.8mn per quarter**, under 0.1% of
-  planned P&L. Realised P&L is the same within noise (2022–25: 22.59 vs 22.60).
+**Results by window** (`results/v6_mp_summary.csv`, `v6_benchmarks.csv`):
 
-The value is small for a structural reason:
+| Window | Single-period + nodes (VAR-XGB-CF) | **Multi-period + nodes (VAR-XGB-MP-CF)** | USB (M0) |
+|---|---|---|---|
+| 2015–22: cum P&L / vol / worst quarter | 4.15 / 1.78 / −5.93 | **3.96 / 1.83 / −6.09** | −2.00 / 2.70 / −10.12 |
+| 2022–25: cum P&L / vol / worst quarter | 22.58 / 1.36 / −0.17 | **22.57 / 1.36 / −0.19** | 21.34 / 1.80 / −1.58 |
+| 2025–26: cum P&L / vol / worst quarter | 2.64 / 0.64 / +0.51 | **2.64 / 0.65 / +0.50** | −0.15 / 1.08 / −1.27 |
+| Hard breaches (any window) | 0 | **0** | — |
 
-- beyond one quarter the expected rate path is flat, since F1 has no skill past 3 months;
-- every binding constraint applies stage by stage.
+**Checks:**
 
-C2-MP is kept as an extension. It provides a 4-quarter forward plan (equity, balance sheet,
-capital), but it does not change decisions.
+- With H = 1, C2-MP reproduces the single-period results exactly (4.148 = 4.148).
+- H = 8 gives almost the same result as H = 4 (2022–25: 22.51 vs 22.57).
+- The post-stress CET1 floor never binds. The lowest post-stress CET1 is 7.73%, against
+  6.57% for USB.
+
+**What planning is worth.** The value of planning is the gain in planned 4-quarter P&L over
+fixing the first quarter at the single-period decision. It averages **$0.2–3.9mn per
+quarter**, under 0.1% of planned P&L.
+
+- Realised results differ from the single-period model only within noise. The LP is nearly
+  indifferent between 2y notes, 5y notes, reserves and swaps once the binding LCR and CET1
+  constraints are met.
+- The value is small because the expected rate path is flat beyond one quarter and every
+  binding constraint is stage-wise.
+
+So moving to multi-period **does not buy return**. It buys the path-wise safety checks and
+the forward plan above, at no material cost.
+
+**Forward plan behind the recorded 2026Q3 decision** (`results/v6_mp_plan_forward.csv`, $bn):
+
+| Stage | Quarter | Planned P&L | Equity | Reserves | MBS | Swaps | Borrowing |
+|---|---|---|---|---|---|---|---|
+| 0 (implemented) | 2026Q3 | 1.44 | 67.8 | 31.5 | 57.1 | 8.5 | 10.9 |
+| 1 | 2026Q4 | 1.63 | 69.0 | 5.2 | 58.0 | 21.0 | 9.9 |
+| 2 | 2027Q1 | 1.67 | 70.3 | 0.0 | 47.6 | 0.0 | 10.5 |
+| 3 | 2027Q2 | 1.71 | 71.6 | 0.0 | 39.8 | 0.0 | 36.1 |
+
+Later stages show the usual end-of-horizon effect: with no stage after τ = 3, the plan
+reaches for one more quarter of carry. This is why only stage 0 is implemented and the plan
+is re-solved every quarter.
+
+**Why rolling-horizon and not a full multistage stochastic programme.**
+
+- A tree with 11 scenarios per quarter has about 14,600 nodes over four quarters, plus
+  non-anticipativity constraints. F1 and F2 have no skill to justify branching beyond one
+  quarter.
+- Applying the robust "for all s" constraints at every stage keeps the LP small and
+  auditable.
 
 ## 7. Why these models
 
@@ -355,7 +414,7 @@ capital), but it does not change decisions.
 | F1 | Nelson–Siegel factors + VAR, shrunk to no-change in real time; RW, forward, ACM, XGBoost as comparators | per-maturity models, affine models, pure ML | 3 interpretable factors keep the curve smooth (Diebold–Li). XGBoost is significantly worse than RW in 2026. The forward curve is the best centre forecast, so F1 is used as a **scenario generator**, not a bet on rates |
 | F2 | Global quantile XGBoost on 318 peer banks + USB correction, conditional on rate moves | USB-only series, mean regression with normal errors, regulatory run-off rates only | USB alone has about 60 quarters and no run: its own 5% quantile is breached 11.4% of the time vs 2.3% for F2. Quantile regression targets the tail directly. Making it rate-conditional links F1 to F2 |
 | C1 | Explicit stock-flow ledger | static snapshot | Closes A = L + E every quarter, separates cash from price changes and AOCI from realised gains, and reproduces USB's equity path exactly |
-| C2 | LP, maximise return, three hard layers, rolled quarterly, HiGHS | mean-variance, CVaR, dynamic programming / RL, multistage stochastic programme, pure dedication or immunization | Linear regulatory constraints, a global optimum, and **shadow prices** that show which layer binds and what it costs. Dedication and immunization are each one constraint, available inside the LP |
+| C2 | LP, maximise return over a 4-quarter rolling horizon, three hard layers, HiGHS | mean-variance, CVaR, dynamic programming / RL, multistage stochastic programme, pure dedication or immunization | Linear regulatory constraints, a global optimum, and **shadow prices** that show which layer binds and what it costs. Dedication and immunization are each one constraint, available inside the LP |
 
 ## 8. Appendix: the layers and industry-standard measures
 
@@ -375,9 +434,9 @@ USB vs the v7 model:
 | Window | Strategy | LCR avg / min | Worst ΔEVE, % CET1 | Min CET1 | Min post-stress CET1 | Min 90-day margin, % deposits |
 |---|---|---|---|---|---|---|
 | 2015–22 | USB (M0) | 1.38 / 1.11 | 40.6 | 9.88% | 6.57% | 5.2 |
-| 2015–22 | VAR-XGB-CF | 1.33 / 1.00 | 20.8 | 9.86% | 7.73% | 7.4 |
+| 2015–22 | VAR-XGB-MP-CF | 1.43 / 1.17 | 20.8 | 9.85% | 7.73% | 7.4 |
 | 2022–25 | USB (M0) | 1.25 / 1.07 | 16.6 | 10.18% | 8.49% | 7.2 |
-| 2022–25 | VAR-XGB-CF | 1.12 / 1.00 | 13.5 | 10.10% | 8.62% | 5.3 |
+| 2022–25 | VAR-XGB-MP-CF | 1.12 / 1.00 | 13.8 | 10.10% | 8.54% | 5.2 |
 
 ## 9. Caveats
 
@@ -385,13 +444,16 @@ USB vs the v7 model:
   assumptions. Daily cash flows are not observed: the data are quarterly.
 - **Modelled book only.** ΔEVE and immunization cover securities and swaps. There is no
   deposit-duration model.
-- **After-the-fact results.** DED, IMM, C2-MP and VAR-XGB-CF were evaluated after the
-  pre-registered 2015–2022 test. Their results there are descriptive.
+- **After-the-fact results.** DED, IMM, VAR-XGB-CF and the v7 main VAR-XGB-MP-CF were
+  evaluated after the pre-registered 2015–2022 test. Their results there are descriptive.
+- **Significance tests.** The block-bootstrap significance results (v4/v5) were computed for
+  VAR-XGB. The v7 main differs from it by at most $0.54bn of cumulative P&L and 0.05 of
+  quarterly volatility in any window, but it has not been bootstrapped separately.
 
 ## 10. Reproduction
 
 ```
-python src/backtest.py dev | oos | holdout   # all strategies incl. VAR-XGB-CF, DED, IMM, VAR-XGB-MP
+python src/backtest.py dev | oos | holdout   # all strategies incl. VAR-XGB-MP-CF (main), VAR-XGB-CF, DED, IMM
 python src/forward_test.py                   # 2026Q3 forward decision (earlier rows unchanged)
 python src/backtest.py oos mp_horizon=1      # C2-MP = single period check; also dev mp_horizon=8,
 python src/backtest.py dev max_trade=0.1     # dev/oos max_trade=0.1

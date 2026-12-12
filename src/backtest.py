@@ -57,6 +57,7 @@ STRATS = {  # name: (F1 centre model, F1 error model, F2 model, rate-linked depo
     "XGB-LIN": ("XGB", "XGB", "LIN", True), "VAR-XGB-0": ("VAR", "VAR", "XGB", False),
     "FWD-XGB": ("FWD", "RW", "XGB", True),
     "VAR-XGB-MP": ("VAR", "VAR", "XGB", True),   # same inputs, multi-period C2 (alm_mp, v6)
+    "VAR-XGB-MP-CF": ("VAR", "VAR", "XGB", True),  # multi-period C2 + all three layers (v7 MAIN)
     "VAR-XGB-CF": ("VAR", "VAR", "XGB", True),   # + payment-node cash-flow layer (v7 main)
     "DED": ("VAR", "VAR", "XGB", True),          # + bond dedication of the stressed demand (v6)
     "IMM": ("VAR", "VAR", "XGB", True),          # + duration immunization of the book (v6)
@@ -350,9 +351,9 @@ def run(mode: str, tag: str = "") -> None:
                 sc = scenario_set(t, f0, f1, f1m, errm, f2m, link, grid, b_t["dep"], cal["nondep"])
                 inp = dict(base, pool_fixed=b_t["nf"] + s["eq"], x_prev=x_prev,
                            exp_dy=sc["exp_dy"], scen_dy=sc["scen_dy"], scen_demand=sc["demand"])
-                if m.endswith("-MP"):
+                if "-MP" in m:
                     inp.update(eq=s["eq"], cet1=b_t["cet1"] + s["earn_gap"],
-                               mbs_ref=m0_holdings(b_t)[0][4])
+                               mbs_ref=m0_holdings(b_t)[0][4], cf_nodes=float(m.endswith("-CF")))
                     sol = solve_mp(inp)
                     sp = solve(inp)                  # value of planning vs the one-quarter LP
                     fx = solve_mp(dict(inp, fix0=sp)) if sp["ok"] else {"ok": False}

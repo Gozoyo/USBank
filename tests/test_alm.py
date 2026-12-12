@@ -190,6 +190,19 @@ def test_cash_flow_nodes_hold_in_time():
             assert m[n] >= PARAMS["c_min_dep"] * 400 - 1e-6        # every payment node, every s
 
 
+def test_mp_with_cash_flow_layer_h1_equals_single_period():
+    old = PARAMS["mp_horizon"]
+    PARAMS["mp_horizon"] = 1
+    try:
+        inp = toy(x_prev=np.array([5, 0, 0, 0, 95.0]))
+        a = solve(dict(inp, cf_nodes=1.0))
+        b = solve_mp(dict(inp, eq=10.0, cet1=40.0, mbs_ref=20.0, cf_nodes=1.0))
+    finally:
+        PARAMS["mp_horizon"] = old
+    assert a["status"] == b["status"] == "ok"
+    assert abs(a["exp_ret"] - a["tc"] - (b["exp_ret"] - b["tc"])) < 1e-8
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):
