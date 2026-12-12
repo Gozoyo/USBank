@@ -57,8 +57,13 @@ python src/forward_test.py          # v5: records the 2026Q3 forward decision (o
 python src/backtest.py oos mp_horizon=1   # v6: multi-period C2 consistency check (and dev mp_horizon=8,
 python src/backtest.py dev max_trade=0.1  #     dev/oos max_trade=0.1 for the sensitivity table)
 python src/v6_experiments.py        # v6: multi-period C2, risk measures, dedication/immunization
+python src/backtest.py dev lcr_min=1.1    # LCR management buffer (also 1.2, and oos/holdout): docs/data_audit_en.md
 python tests/test_alm.py
+python deck/deck_data.py && python deck/build_deck.py   # slide deck deck/USB_ALM_deck.pptx (native charts)
 ```
+
+The data audit (coverage, identities, look-ahead; 12 findings and their outcomes) is in
+`docs/data_audit_en.md`.
 
 Sensitivity runs tagged with `key=value` overrides are written to `results/runs/`.
 
