@@ -76,3 +76,34 @@ same four checks:
    origin advanced by one quarter.
 2. Record it before the quarter's outcome is published.
 3. Evaluate the four checks once the outcome is out.
+
+## Amendment 1 (2026-12-12): LCR rule correction, decision re-recorded
+
+A review found that the LCR omitted two HQLA rules (12 CFR 249.20–21): the 40% cap on
+Level 2 assets, and Ginnie Mae MBS as Level 1. Both are now in `src/alm.py`, `src/alm_mp.py`
+and `src/backtest.py`. This is a correction of the regulatory constraint, not a change made
+in the light of any outcome. The 2026Q4 data do not exist yet, so the decision was re-recorded
+on 2026-12-12, still **before** any outcome. F1 and F2 inputs are unchanged (same hashes).
+
+Re-recorded decision (`results/bt_log_forward.csv`, $bn):
+
+| | Reserves | Bills | 2y | 5y | MBS | Secured borrowing | Pay-fixed swaps | LCR | 90-day survival margin | IRRBB CET1 hit |
+|---|---|---|---|---|---|---|---|---|---|---|
+| USB actual (M0) | 48.8 | 0 | 7.5 | 15.0 | 57.1 | 8.3 | 0 | 0.95* | 37.3 | 175bp |
+| Model (VAR-XGB) | 29.3 | 0 | 7.5 | 15.0 | 77.0 | 8.7 | 37.8 | 1.00 | 40.7 | 175bp |
+| Model, v7 main (VAR-XGB-MP-CF) | 27.7 | 0 | 27.4 | 15.0 | 57.1 | 7.1 | 8.5 | 1.00 | 42.2 | 175bp |
+
+\* Our LCR approximation of USB's actual sheet, not USB's disclosed LCR.
+
+The checks F-1 to F-4 are unchanged and apply to the v7 main as well as to VAR-XGB. New
+hashes (the frozen code is now these versions):
+
+```
+fe13019936af221ca55b800252ec7bf1bcfa4a195afec2fb1ce3bf880363d0f9  src/alm.py
+af24b397fdea2cd2c3a0c6beca18e7ba9f6883be7bd13bcd26cebccd716dc70c  src/alm_mp.py
+a6449af943d023275c286b6f2d5d25bbcad6965fd826641bebc3d1b2d30a91c3  src/backtest.py
+aa4c63551b1e88e5295aff42570004e514655e1ed25b84c90c3a67b8b3a8bcd8  src/forward_test.py
+97324849da608f2a30c2d693501a82edbb305b7931b0b8f0a8faad05576a4d65  results/bt_log_forward.csv
+4ace8f395bb7e37db51da4b07110d1c7f6f640777c48f84aef5750cd4633e1e3  results/f1_forecasts_forward.csv
+e9badf547a90a4ba9bed6c518c541521d7e2396fd88c8e58657c2d2be2d64f5f  results/f2c_usb_grid_forward.csv
+```

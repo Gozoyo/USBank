@@ -78,7 +78,7 @@ def fdic_query(endpoint: str, filters: str, fields: list[str], page: int = 10000
 
 
 USB_EXTRA = ["CERT", "REPDTE", "LNRERES", "RWAJT", "RBCT1C", "RBCT1CER", "SCPLEDGE", "SCMTGBK",
-             "SCUST", "SCAF", "SC", "EQCCOMPI", "OTHBFHLB", "UC"]
+             "SCUST", "SCAF", "SC", "EQCCOMPI", "OTHBFHLB", "UC", "SCGNM", "SCFMN", "SCGTY", "SCCOL"]
 
 
 def collect_usb_extra() -> None:

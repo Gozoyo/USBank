@@ -11,7 +11,7 @@ are in-sample.
 | Model 1 · F1 yield curve | Nelson–Siegel factors; **VAR vs XGBoost**, with random walk (RW) and forward-curve baselines; outputs a central forecast and an error fan | v3 |
 | Model 2 · F2 liquidity demand | **Rate-scenario-conditional** deposit quantiles: XGB is the main model, the linear equation is used for interpretation. Trained on data from large peer banks, with publication lags respected. The deposit channel is tested on H.8 data for 1985–2025 | v4 |
 | Model 3 · C1 balance sheet | Explicit cash-flow ledger with A = L + E asserted every quarter. Tracks NII, AOCI and CET1 (with and without AOCI), plus swap interest and margin cash flows. **Liquidity Execution Module**: cash stays ≥ 0 within each quarter by drawing, in order, on the committed line, then T-bills, then repo/FHLB, then Treasury notes, then MBS | v5 |
-| Model 4 · C2 optimisation | **Rolling 4-quarter (multi-period) LP**, only the first quarter implemented. Maximise economic return subject to three hard layers at every stage: ① Cash Flow (payment nodes day 1/7/30/90 and 90-day survival for every scenario s), ② LCR, ③ Capital Defence (CET1-shock cap, post-stress CET1 ≥ 4.5%); plus collateral and trade size. Three-phase lexicographic LP. Five asset buckets plus pay-fixed swaps, with an MBS basis shock | v7 (v4 single-period kept as H = 1) |
+| Model 4 · C2 optimisation | **Rolling 4-quarter (multi-period) LP**, only the first quarter implemented. Maximise economic return subject to three hard layers at every stage: ① Cash Flow (payment nodes day 1/7/30/90 and 90-day survival for every scenario s), ② LCR (Level 2 ≤ 40% of HQLA, Ginnie Mae MBS as Level 1), ③ Capital Defence (CET1-shock cap, post-stress CET1 ≥ 4.5%); plus collateral and trade size. Three-phase lexicographic LP. Five asset buckets plus pay-fixed swaps, with an MBS basis shock | v7 (v4 single-period kept as H = 1) |
 
 ## Reports
 
@@ -36,7 +36,7 @@ python src/f2_analysis.py           # significance tests, figures
 python src/f2_core_table.py         # core-equation coefficient table
 python src/f1_rates.py dev          # F1 rolling backtest (~1 min)
 python src/f1_rates.py holdout      # F1 2026 holdout; run once
-python src/collect_data.py usb_extra # USBNA collateral, RWA, CET1, securities mix
+python src/collect_data.py usb_extra # USBNA collateral, RWA, CET1, securities mix (incl. Ginnie Mae share)
 python src/f2_conditional.py dev    # F2 conditional forecasts (F1->F2 transmission)
 python src/f2_conditional.py holdout
 python src/backtest.py dev          # C1+C2 strategy backtest, 2022Q3-2025Q3
@@ -52,6 +52,7 @@ python src/bt_robustness.py oos
 python src/compare_usb.py           # v4: USB actual balance sheet vs model
 python src/usb_vs_model.py          # model performance and strategy vs USB's existing practice
 python src/v5_experiments.py        # v5: constraint attribution, when F2 matters, robustness grid
+python src/backtest.py dev c_min_dep=0.02   # also 0.03/0.05/0.08, dev swap_max_share=1.0, holdout scarce collateral
 python src/forward_test.py          # v5: records the 2026Q3 forward decision (outcome pending 2026Q4 data)
 python src/backtest.py oos mp_horizon=1   # v6: multi-period C2 consistency check (and dev mp_horizon=8,
 python src/backtest.py dev max_trade=0.1  #     dev/oos max_trade=0.1 for the sensitivity table)

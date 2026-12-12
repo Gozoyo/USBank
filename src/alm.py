@@ -24,7 +24,10 @@ Objective: max expected quarterly economic return
 Constraints:
   pool identity; trade accounting; e_i <= x_i
   collateral:  b + k <= lendable loans + sum (1 - repo haircut_i) e_i
-  LCR (30-day, regulatory): unencumbered HQLA >= LCR_min x NCO
+  LCR (30-day, regulatory): unencumbered HQLA >= LCR_min x NCO, with HQLA = L1 + min(L2, 2/3 L1)
+           (Level 2 assets at most 40% of HQLA, 12 CFR 249.21; Ginnie Mae MBS are Level 1,
+           Fannie/Freddie MBS Level 2A at 85%), i.e. two linear rows:
+           L1 + L2 >= LCR_min x NCO  and  (5/3) L1 >= LCR_min x NCO
   survival (90-day, every scenario s): C(x, s) = reserves + sum unencumbered securities x
            (1 - price loss_i(s) - fire-sale haircut_i) + k - margin calls(s) - D(s) >= C_min
   internal limits (soft): turnover; after-tax AOCI loss under each BCBS IRRBB shock <= cap x RWA
@@ -44,6 +47,7 @@ PARAMS = {
     "sale_haircut": np.array([0.0, 0.0, 0.01, 0.02, 0.04]),   # fire-sale discount in stress
     "repo_haircut": np.array([0.0, 0.02, 0.03, 0.05, 0.07]),  # collateral haircut (FHLB/repo)
     "hqla_w": np.array([1.0, 1.0, 1.0, 1.0, 0.85]),           # Level 1; agency MBS as Level 2A
+    "l2_cap": 0.40,              # Level 2 assets <= 40% of HQLA (12 CFR 249.21); >= 1 = no cap
     "rw": np.array([0.0, 0.0, 0.0, 0.0, 0.20]),               # risk weights (GSE MBS 20%)
     "mbs_spread": -0.0075,       # MBS yield = 30y mortgage rate - 75bp (servicing + g-fee)
     "loan_lendable": 0.60,       # lendable value per $ of 1-4 family residential loans
@@ -155,6 +159,34 @@ def cash_by_node(x, e, k, dy_s, demand, h: float = 0.0) -> dict:
     return out
 
 
+L1_MASK = np.array([1.0, 1.0, 1.0, 1.0, 0.0])      # Level 1 buckets (reserves, Treasuries)
+
+
+def hqla_split(gnma: float = 0.0) -> tuple[np.ndarray, np.ndarray]:
+    """HQLA weight per $ of each bucket, split into Level 1 and Level 2A. A share `gnma` of
+    agency MBS is Ginnie Mae (full faith and credit: Level 1, no haircut); the rest is
+    Fannie/Freddie (Level 2A, 15% haircut, 12 CFR 249.20-21)."""
+    w2a = PARAMS["hqla_w"][4]
+    w1 = np.array([1.0, 1.0, 1.0, 1.0, gnma]) * PARAMS["hqla_w"] / np.r_[1, 1, 1, 1, w2a]
+    w2 = np.array([0.0, 0.0, 0.0, 0.0, (1 - gnma) * w2a])
+    return w1, w2
+
+
+def lcr_rows_coef(inp: dict) -> list[tuple[np.ndarray, float]]:
+    """LCR as linear rows  w @ (x - e) + ex >= LCR_min x NCO.
+    Row 1: all HQLA (L1 + L2). Row 2 (Level 2 cap): (1 + c) x L1, c = cap / (1 - cap), so that
+    L2 counts at most c x L1 = 40% of HQLA. HQLA outside the pool (hqla_ex) is split into
+    Level 1 (hqla_ex_l1) and Level 2; without hqla_ex_l1 it is all Level 1."""
+    w1, w2 = hqla_split(inp.get("gnma_share", 0.0))
+    ex = inp["hqla_ex"]
+    rows = [(w1 + w2, ex)]
+    cap = PARAMS["l2_cap"]
+    if cap < 1:
+        c = 1 + cap / (1 - cap)
+        rows.append((c * w1, c * inp.get("hqla_ex_l1", ex)))
+    return rows
+
+
 def solve(inp: dict) -> dict:
     """C2 LP. inp keys: pool_fixed, x_prev(5), y0(5), res_rate, ff, exp_dy(5), scen_dy (S,5),
     scen_demand (S,), nco, hqla_ex, lendable, rwa, dep."""
@@ -194,9 +226,10 @@ def solve(inp: dict) -> dict:
     r = row(); r[I["b"]] = 1; r[I["k"]] = 1                         # collateral
     r[I["e"]:I["e"] + ns] = -(1 - P["repo_haircut"][SEC])
     Aub.append(r); bub.append(inp["lendable"]); names.append("collateral")
-    r = row(); r[:nb] = -P["hqla_w"]; r[I["e"]:I["e"] + ns] = P["hqla_w"][SEC]   # LCR
-    r[I["s_lcr"]] = -1
-    Aub.append(r); bub.append(inp["hqla_ex"] - P["lcr_min"] * inp["nco"]); names.append("lcr")
+    for w, ex in lcr_rows_coef(inp):                                 # LCR (+ Level 2 cap)
+        r = row(); r[:nb] = -w; r[I["e"]:I["e"] + ns] = w[SEC]
+        r[I["s_lcr"]] = -1
+        Aub.append(r); bub.append(ex - P["lcr_min"] * inp["nco"]); names.append("lcr")
     c_min = P["c_min_dep"] * inp["dep"]
     for s in range(S):                                               # survival, every s
         v, margin = survival_coeffs(inp["scen_dy"][s])
@@ -403,5 +436,19 @@ def ledger_step(x: np.ndarray, aoci: np.ndarray, b: float, k: float, sell_frac: 
             "d_aoci": float(mv.sum()) + swap_mv, "flows": flows}
 
 
-def lcr(x: np.ndarray, e: np.ndarray, hqla_ex: float, nco: float) -> float:
-    return float((x - e) @ PARAMS["hqla_w"] + hqla_ex) / nco
+def lcr_levels(x: np.ndarray, e: np.ndarray, hqla_ex: float, hqla_ex_l1: float | None = None,
+               gnma: float = 0.0) -> tuple[float, float]:
+    """Level 1 and Level 2 HQLA (after haircuts, before the Level 2 cap), $bn."""
+    ex1 = hqla_ex if hqla_ex_l1 is None else hqla_ex_l1
+    w1, w2 = hqla_split(gnma)
+    return float((x - e) @ w1) + ex1, float((x - e) @ w2) + hqla_ex - ex1
+
+
+def lcr(x: np.ndarray, e: np.ndarray, hqla_ex: float, nco: float, hqla_ex_l1: float | None = None,
+        gnma: float = 0.0) -> float:
+    """HQLA / NCO with the Level 2 cap: HQLA = L1 + min(L2, cap / (1 - cap) x L1)."""
+    l1, l2 = lcr_levels(x, e, hqla_ex, hqla_ex_l1, gnma)
+    cap = PARAMS["l2_cap"]
+    if cap < 1:
+        l2 = min(l2, cap / (1 - cap) * l1)
+    return (l1 + l2) / nco

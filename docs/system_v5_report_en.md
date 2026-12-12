@@ -2,6 +2,11 @@
 
 MATH 583 final project · 2026-12-11 · code: https://github.com/Gozoyo/USBank
 
+> **LCR rule update (2026-12-12):** the LCR now applies the Level 2 cap (Level 2 ≤ 40% of HQLA)
+> and counts Ginnie Mae MBS as Level 1. All result files were rerun with it. The numbers in
+> this report predate the update and are kept as a historical record; current results are in
+> `definitions_and_framework_en.md` and `usb_vs_model_en.md`.
+
 ## 0. What this study claims, and what it does not
 
 **Research question.** How do changes in interest rates move a bank's *liquidity demand*

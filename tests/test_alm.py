@@ -203,6 +203,43 @@ def test_mp_with_cash_flow_layer_h1_equals_single_period():
     assert abs(a["exp_ret"] - a["tc"] - (b["exp_ret"] - b["tc"])) < 1e-8
 
 
+
+def test_lcr_level2_cap():
+    """Level 2 counts at most 2/3 of Level 1 (40% of HQLA); GNMA MBS are Level 1."""
+    from alm import lcr
+    x, e = np.array([10.0, 0, 0, 0, 100.0]), np.zeros(5)
+    assert abs(lcr(x, e, 0.0, 10.0) - (10 + 10 * 2 / 3) / 10) < 1e-12      # capped
+    assert abs(lcr(x, e, 0.0, 10.0, gnma=1.0) - 11.0) < 1e-12              # all Level 1
+    old = PARAMS["l2_cap"]
+    PARAMS["l2_cap"] = 1.0
+    try:
+        assert abs(lcr(x, e, 0.0, 10.0) - (10 + 85) / 10) < 1e-12          # no cap
+    finally:
+        PARAMS["l2_cap"] = old
+
+
+def test_lp_respects_level2_cap():
+    """Rich MBS carry, no capital limit: without the cap the LP counts MBS for the whole LCR;
+    with it, Level 1 must cover at least 60% of the requirement (5/3 L1 >= LCR_min x NCO)."""
+    from alm import lcr, lcr_levels
+    inp = toy(x_prev=np.array([10, 0, 0, 0, 90.0]), y0=np.array([0.01, 0.012, 0.015, 0.02, 0.07]),
+              nco=60.0, scen_demand=np.full(6, 1.0), lendable=100.0, rwa=1e5)
+    sol = solve(inp)
+    assert sol["status"] == "ok"
+    l1, l2 = lcr_levels(sol["x"], sol["e"], 0.0)
+    assert 5 / 3 * l1 >= PARAMS["lcr_min"] * inp["nco"] - 1e-6
+    assert lcr(sol["x"], sol["e"], 0.0, inp["nco"]) >= PARAMS["lcr_min"] - 1e-6
+    old = PARAMS["l2_cap"]
+    PARAMS["l2_cap"] = 1.0
+    try:
+        free = solve(inp)
+    finally:
+        PARAMS["l2_cap"] = old
+    l1f, _ = lcr_levels(free["x"], free["e"], 0.0)
+    assert 5 / 3 * l1f < PARAMS["lcr_min"] * inp["nco"] - 1.0              # the cap binds here
+    assert lcr(free["x"], free["e"], 0.0, inp["nco"]) < PARAMS["lcr_min"]   # uncapped LP breaks it
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

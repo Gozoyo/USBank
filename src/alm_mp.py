@@ -43,7 +43,7 @@ from __future__ import annotations
 import numpy as np
 from scipy.optimize import linprog
 
-from alm import (CF_DAYS, CF_NODES, PARAMS, SEC, bucket_returns, irrbb_scenarios, price_loss,
+from alm import (CF_DAYS, CF_NODES, PARAMS, SEC, bucket_returns, lcr_rows_coef, irrbb_scenarios, price_loss,
                  stressed, survival_coeffs, swap_value)
 
 PARAMS.setdefault("mp_horizon", 4)       # planning horizon H, quarters
@@ -116,9 +116,10 @@ def solve_mp(inp: dict) -> dict:
         r = np.zeros(nv); r[at(tau, "b")] = 1; r[at(tau, "k")] = 1               # collateral
         r[at(tau, "e"):at(tau, "e") + ns] = -(1 - P["repo_haircut"][SEC])
         Aub.append(r); bub.append(inp["lendable"])
-        r = np.zeros(nv); r[at(tau, "x"):at(tau, "x") + 5] = -P["hqla_w"]          # LCR
-        r[at(tau, "e"):at(tau, "e") + ns] = P["hqla_w"][SEC]; r[at(tau, "s_lcr")] = -1
-        Aub.append(r); bub.append(inp["hqla_ex"] - P["lcr_min"] * inp["nco"])
+        for w, ex in lcr_rows_coef(inp):                                         # LCR + L2 cap
+            r = np.zeros(nv); r[at(tau, "x"):at(tau, "x") + 5] = -w
+            r[at(tau, "e"):at(tau, "e") + ns] = w[SEC]; r[at(tau, "s_lcr")] = -1
+            Aub.append(r); bub.append(ex - P["lcr_min"] * inp["nco"])
         c_min = P["c_min_dep"] * inp["dep"]
         for s in range(S):                                                       # survival
             v, margin = survival_coeffs(inp["scen_dy"][s])

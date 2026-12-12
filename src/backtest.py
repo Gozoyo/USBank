@@ -39,7 +39,7 @@ import pandas as pd
 from scipy.interpolate import RegularGridInterpolator
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from alm import (BUCKETS, cash_by_node, IRRBB_NAMES, PARAMS, check_identity, irrbb_scenarios,  # noqa: E402
+from alm import (BUCKETS, cash_by_node, IRRBB_NAMES, PARAMS, hqla_split, lcr_levels, check_identity, irrbb_scenarios,  # noqa: E402
                  cet1_shock_loss, execute_liquidity, ledger_step, lcr, price_loss, solve, survival_value, swap_value)
 from alm_mp import solve_mp  # noqa: E402
 from f1_rates import fit_factors, load_curve, ns_curve  # noqa: E402
@@ -79,7 +79,8 @@ def qnext(q: str, n: int = 1) -> str:
 def usb_sheet() -> pd.DataFrame:
     p = pd.read_csv(RAW / "fdic_panel.csv")
     p = p[p["CERT"] == USB].copy()
-    x = pd.read_csv(RAW / "usb_extra.csv")[["REPDTE", "LNRERES", "RWAJT", "RBCT1C", "SCPLEDGE"]]
+    x = pd.read_csv(RAW / "usb_extra.csv")[["REPDTE", "LNRERES", "RWAJT", "RBCT1C", "SCPLEDGE",
+                                            "SCGNM", "SCGTY"]]
     p = p.merge(x, on="REPDTE", how="left")
     p["qtr"] = pd.to_datetime(p["REPDTE"].astype(str)).dt.to_period("Q").astype(str)
     k = 1e6  # thousands -> $bn
@@ -90,6 +91,8 @@ def usb_sheet() -> pd.DataFrame:
     s["afs"] = p["SCAF"].values / k
     s["htm"] = (p["SC"] - p["SCAF"]).values / k
     s["mbs_share"] = (p["SCMTGBK"] / p["SC"]).values
+    # Ginnie Mae share of agency MBS pass-throughs (Level 1 HQLA); agency CMOs assumed alike
+    s["gnma_share"] = (p["SCGNM"] / p["SCGTY"]).fillna(0).clip(0, 1).values
     s["pledged_afs"] = (p["SCPLEDGE"] * p["SCAF"] / p["SC"]).values / k
     s["loans"] = p["LNLSGR2"].values / k
     s["equity"] = p["EQTOT"].values / k
@@ -122,6 +125,7 @@ def lcr_rows() -> pd.DataFrame:
     base = (d["row_5_unweighted"] + d["row_10_unweighted"] + d["row_11_unweighted"]) / 1e3
     out = pd.DataFrame({"qtr": d["qtr"], "dep_base": base})
     out["hqla_rate"] = d["row_1_weighted"] / 1e3 / base
+    out["l2_rate"] = (d["row_3_weighted"] + d["row_4_weighted"]) / 1e3 / base   # Level 2A + 2B
     out["nco_rate"] = d["row_34_weighted"] / 1e3 / base
     nondep = d[[f"row_{r}_weighted" for r in (12, 15, 16, 17, 18)]].sum(axis=1) / 1e3
     out["nondep_rate"] = nondep / base
@@ -139,6 +143,12 @@ def lcr_rows() -> pd.DataFrame:
     return pd.concat([pre, out])
 
 
+def l2_share(x: np.ndarray, e: np.ndarray, hqla_ex: float, hqla_ex_l1: float, gnma: float) -> float:
+    """Level 2 share of HQLA before the 40% cap is applied (a value above 0.40 is capped)."""
+    l1, l2 = lcr_levels(x, e, hqla_ex, hqla_ex_l1, gnma)
+    return l2 / (l1 + l2)
+
+
 def calibration(t: str, bs: pd.DataFrame, L: pd.DataFrame) -> dict:
     """LCR inputs for a decision at t, from the disclosure of t-1 (publication lag)."""
     tl = qnext(t, -int(PARAMS["lcr_lag"]))
@@ -147,11 +157,18 @@ def calibration(t: str, bs: pd.DataFrame, L: pd.DataFrame) -> dict:
         tl = t
     r, b_l, b_t = L.loc[tl], bs.loc[tl], bs.loc[t]
     x_l, e_l = m0_holdings(b_l)
-    pool_hqla = float((x_l - e_l) @ PARAMS["hqla_w"])
+    w1, w2 = hqla_split(b_l["gnma_share"])
+    pool_hqla = float((x_l - e_l) @ (w1 + w2))
     hqla_ex_l = r["hqla_rate"] * b_l["dep"] - pool_hqla        # HQLA outside the pool (HTM etc.)
+    # Level 2 part of it: USB's disclosed Level 2 HQLA minus the pool's Level 2 (agency MBS)
+    pool_l2 = float((x_l - e_l) @ w2)
+    ex_l2_l = float(np.clip(r["l2_rate"] * b_l["dep"] - pool_l2, 0.0, max(hqla_ex_l, 0.0)))
+    scale = b_t["htm"] / b_l["htm"] if b_l["htm"] > 1e-6 else 0.0
     return {"nco": r["nco_rate"] * b_t["dep"], "nondep": r["nondep_rate"] * b_t["dep"],
             # HQLA outside the pool scales with HTM; USB had no HTM 2019Q4-2021Q3 (reclassified)
-            "hqla_ex": max(0.0, hqla_ex_l / b_l["htm"] * b_t["htm"]) if b_l["htm"] > 1e-6 else 0.0,
+            "hqla_ex": max(0.0, hqla_ex_l * scale),
+            "hqla_ex_l1": max(0.0, (hqla_ex_l - ex_l2_l) * scale),
+            "gnma_share": b_t["gnma_share"],
             "lag_ok": lag_ok,
             "calib_qtr": tl}
 
@@ -321,7 +338,8 @@ def run(mode: str, tag: str = "") -> None:
                             m_1["y5"] - m_t["y5"], m_1["ymbs"] - m_t["ymbs"]])
         f0 = m_t[["L", "S", "C"]].values.astype(float)
         base = {"y0": y0, "res_rate": m_t["res_rate"], "ff": m_t["ff"], "nco": cal["nco"],
-                "hqla_ex": cal["hqla_ex"], "lendable": b_t["lendable"], "rwa": b_t["rwa"],
+                "hqla_ex": cal["hqla_ex"], "hqla_ex_l1": cal["hqla_ex_l1"], "gnma_share": cal["gnma_share"],
+                "lendable": b_t["lendable"], "rwa": b_t["rwa"],
                 "dep": b_t["dep"]}
         d_nf = b_1["nf"] - b_t["nf"]
         results = {}
@@ -387,7 +405,10 @@ def run(mode: str, tag: str = "") -> None:
                            s["eq"], tol=1e-4)
             # Liquidity at the decision date (common yardsticks, same for every strategy).
             info.update({
-                "lcr": lcr(x, e, cal["hqla_ex"], cal["nco"]),
+                "lcr": lcr(x, e, cal["hqla_ex"], cal["nco"], cal["hqla_ex_l1"], cal["gnma_share"]),
+                "lcr_uncapped": sum(lcr_levels(x, e, cal["hqla_ex"], cal["hqla_ex_l1"],
+                                               cal["gnma_share"])) / cal["nco"],
+                "hqla_l2_share": l2_share(x, e, cal["hqla_ex"], cal["hqla_ex_l1"], cal["gnma_share"]),
                 "survival_margin": common_stress(x, e, k, h, b_t["dep"], cal["nondep"]),
                 "swap_notional": h,
                 **{f"cash_node_d{n}": v for n, v in common_cash_nodes(x, e, k, h, b_t["dep"],

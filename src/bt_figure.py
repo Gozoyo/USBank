@@ -11,13 +11,15 @@ import pandas as pd
 
 RES = Path(__file__).resolve().parents[1] / "results"
 COL = {"M0": "#444444", "M1": "#9e9ac8", "VAR-XGB": "#d62728", "XGB-XGB": "#fd8d3c",
-       "VAR-LIN": "#6baed6", "XGB-LIN": "#3182bd", "VAR-XGB-0": "#e7969c", "FWD-XGB": "#31a354"}
-LAB = {"M0": "M0 USB actual", "M1": "M1 static", "VAR-XGB": "VAR-XGB (main)", "XGB-XGB": "XGB-XGB",
+       "VAR-LIN": "#6baed6", "XGB-LIN": "#3182bd", "VAR-XGB-0": "#e7969c", "FWD-XGB": "#31a354",
+       "VAR-XGB-MP-CF": "#7f0000"}
+LAB = {"M0": "M0 USB actual", "M1": "M1 static", "VAR-XGB": "VAR-XGB (v4/v5 main)", "XGB-XGB": "XGB-XGB",
        "VAR-LIN": "VAR-LIN", "XGB-LIN": "XGB-LIN", "VAR-XGB-0": "VAR-XGB-0 (no F1->F2 link)",
-       "FWD-XGB": "FWD-XGB (forward curve)"}
+       "FWD-XGB": "FWD-XGB (forward curve)", "VAR-XGB-MP-CF": "VAR-XGB-MP-CF (v7 main)"}
 
 
 def draw(dev, hold, name, title):
+    dev, hold = (d[d["strategy"].isin(COL)] for d in (dev, hold))     # plotted strategies only
     fig, ax = plt.subplots(1, 4, figsize=(20, 4.2))
     for k, (df, ttl) in enumerate([(dev, "Development 2022Q3-2025Q3"), (hold, "Holdout 2025Q4-2026Q2")]):
         for m, g in df.groupby("strategy", sort=False):

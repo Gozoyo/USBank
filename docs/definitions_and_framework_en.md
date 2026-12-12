@@ -1,6 +1,6 @@
 # Framework, definitions and time structure (v7)
 
-Date: 2026-12-11 · Framework unchanged: **F1 → F2 → C1 → C2**, objective unchanged:
+Date: 2026-12-11, LCR rule update 2026-12-12 · Framework unchanged: **F1 → F2 → C1 → C2**, objective unchanged:
 **maximise expected return**
 
 This note answers the professor's review. It keeps the original design and makes four things
@@ -16,14 +16,30 @@ explicit:
    - the 30-day LCR horizon.
 4. **Precise definitions.** Every quantity is defined, with its time index and data frequency.
 
-All v1–v5 results reproduce exactly. New strategies are added as extra rows. Code changes:
+**LCR rule update (2026-12-12).** The LCR now follows two HQLA rules it had left out
+(12 CFR 249.20–21):
 
-- `src/alm.py`: payment nodes, and the dedication and immunization options.
+- **Level 2 cap.** Level 2 assets count for at most 40% of HQLA, i.e. at most 2/3 of Level 1.
+- **Ginnie Mae MBS are Level 1.** They carry the full faith and credit of the U.S., so they
+  count at 100%. Only Fannie Mae and Freddie Mac MBS are Level 2A at 85%. The Ginnie Mae share
+  is USB's own, each quarter, from the Call Report (FDIC fields SCGNM / SCGTY: 17–45% of agency
+  pass-throughs, 2015–2026).
+
+HQLA outside the pool (mainly HTM securities) is split into Level 1 and Level 2 so that USB's
+disclosed Level 2 total is matched. With these rules, USB's own book has a Level 2 share of 43%
+in 2022Q4 against a disclosed 42%, and 20% in 2025Q2 against a disclosed 13%. Every backtest
+and table was rerun, so all results below include the new rule. Results before this date
+(v1–v5 reports) used the old LCR and are kept as historical records.
+
+Code changes:
+
+- `src/alm.py`: payment nodes, the dedication and immunization options, and the LCR Level 2
+  cap with the Ginnie Mae split (two linear LCR rows, below).
 - `src/alm_mp.py`: multi-period C2 (C2-MP), the v7 main optimiser.
 - `src/backtest.py`: the new strategies and logs.
 - `src/v6_experiments.py`: tables.
 
-There are 17 unit tests.
+There are 20 unit tests.
 
 ---
 
@@ -51,8 +67,10 @@ s.t.  for every stage τ:
 
   ①  CASH FLOW        for every stress scenario s and payment node n ∈ {day 1, 7, 30, 90}:
                       cash obtainable by day n  −  stressed outflow due by day n  ≥  C_min
-  ②  REGULATORY       LCR_t = HQLA_t / 30-day net cash outflows_t ≥ 100%
-      LIQUIDITY
+  ②  REGULATORY       LCR_t = HQLA_t / 30-day net cash outflows_t ≥ 100%,
+      LIQUIDITY       HQLA = L1 + min(L2, 2/3 L1)       (Level 2 at most 40% of HQLA)
+                      as two linear rows:  L1 + L2 ≥ NCO  and  (5/3) L1 ≥ NCO
+                      L1 = reserves + Treasuries + Ginnie Mae MBS; L2 = 85% × Fannie/Freddie MBS
   ③  CAPITAL DEFENCE  after-tax loss of the book (net of swaps) under each of the six BCBS rate
                       shocks ≤ USB's own risk appetite (share of RWA); swaps only against
                       designated 5y notes / MBS
@@ -85,7 +103,7 @@ and any shortfall is reported, never hidden:
 | Risk | Random variable | Tail | Measured by | Covered by | Layer |
 |---|---|---|---|---|---|
 | Deposit run / funding outflow | deposit growth g_{t+1} | **left** tail (outflow) | F2 conditional 5% quantile → stressed outflow D(s) | **Liquidity buffer**: reserves, T-bills, Treasuries, committed line k, secured borrowing against collateral, MBS (slow) | ① Cash Flow |
-| Regulatory 30-day stress | prescribed outflow rates | prescribed | LCR (12 CFR 249) | **HQLA stock** (Level 1, Level 2A at 85%) | ② Regulatory |
+| Regulatory 30-day stress | prescribed outflow rates | prescribed | LCR (12 CFR 249) | **HQLA stock** (Level 1 incl. Ginnie Mae MBS; Fannie/Freddie MBS as Level 2A at 85%, capped at 40% of HQLA) | ② Regulatory |
 | Interest-rate / market loss | change in value of the book | **right** tail of losses | worst loss under six IRRBB shocks (+54bp MBS spread shock) | **Capital** (CET1) and **hedges** (pay-fixed swaps) | ③ Capital Defence |
 | Losses from forced sales in a run | realised loss on bonds sold | — | realised AOCI in the execution module (C1) | Layer ① avoids it, since the sale order is bills first and MBS last; whatever remains hits **capital** | ① → ③ |
 
@@ -193,17 +211,22 @@ D_{t+1}(s) = Dep_t × max(0, −Q^{F2}_{0.05}(s)) + Dep_t × non-deposit outflow
 - **Example, 2025Q3.** Deposits $537.7bn; worst F2 quantile −2.76%, so the deposit part is
   $14.8bn. The non-deposit part is about $38bn. The largest D(s) is $52.8bn.
 
-**What the nodes revealed.** The previous main strategy passed the 90-day test in total but
-not in time: most of its liquidity sat in MBS, which takes about a month to turn into cash.
-Worst node margins on a common yardstick, in $bn, net of C_min:
+**What the nodes revealed.** Without nodes the model can pass the 90-day test in total but
+not in time, because most of its liquidity sits in MBS, which takes about a month to turn
+into cash. Worst node margins on a common yardstick, in $bn, net of C_min:
 
 | Strategy | Window | day 1 | day 7 | day 30 | day 90 |
 |---|---|---|---|---|---|
+| USB actual (M0) | 2015–22 | 5.4 | −1.1 | 25.7 | 15.9 |
+| Model without nodes (VAR-XGB) | 2015–22 | −13.8 | **−21.8** | 23.2 | 13.5 |
+| **Model with nodes (VAR-XGB-CF)** | 2015–22 | 6.4 | −0.4 | 32.4 | 22.7 |
 | USB actual (M0) | 2022–25 | 39.3 | 29.0 | 50.1 | 34.6 |
-| Model without nodes (VAR-XGB, v5) | 2022–25 | −17.2 | **−27.4** | 21.8 | 6.6 |
-| **Model with nodes (VAR-XGB-CF)** | 2022–25 | 10.0 | −0.4 | 41.1 | 25.6 |
-| Model without nodes | 2015–22 | −15.8 | −23.8 | 21.5 | 11.7 |
-| **Model with nodes** | 2015–22 | 6.4 | −0.4 | 32.4 | 22.7 |
+| Model without nodes | 2022–25 | 14.2 | 4.2 | 53.9 | 38.4 |
+| **Model with nodes** | 2022–25 | 14.2 | 4.2 | 53.9 | 38.4 |
+
+Since the LCR update, the Level 2 cap forces enough Level 1 assets after 2022 that the nodes no
+longer bind there: with or without nodes the model holds the same book. Before the update, the
+model without nodes had a day-7 margin of −27.4 in 2022–25. In 2015–22 the nodes still bind.
 
 The common yardstick is the six IRRBB shocks plus USB's worst historical quarterly outflow
 (4.08%) plus non-deposit outflows. The LP itself is constrained against F2's demand, which is
@@ -211,21 +234,21 @@ slightly smaller. The small negative day-7 numbers for the model with nodes meas
 between the two demands. They are not breaches of the LP constraint, which holds in every
 quarter.
 
-**How the model closes the gap.** It does not sell its MBS. It **pre-arranges a committed
-secured line** ($4–9bn on average) and pledges a few securities. This is the standard
+**How the model closes the gap.** It does not sell its MBS. In 2015–22 it **pre-arranges a
+committed secured line** ($3.8bn on average) and pledges a few securities. This is the standard
 contingency-funding resource.
 
 **Cost of the cash-flow layer:**
 
 | Window | Cum P&L without nodes | Cum P&L with nodes | Cost |
 |---|---|---|---|
-| 2022–25 | 22.60 | 22.58 | $15mn |
-| 2025–26 | 2.65 | 2.64 | $10mn |
-| 2015–22 | 4.50 | 4.15 | $0.35bn |
+| 2022–25 | 22.57 | 22.57 | 0 |
+| 2025–26 | 2.66 | 2.63 | $25mn |
+| 2015–22 | 4.22 | 4.08 | $0.13bn |
 
 Volatility, worst quarter and the CET1 hit are unchanged. The cash-flow layer is therefore
-part of the v7 main configuration (VAR-XGB-MP-CF, §6.3), whose node margins are identical
-(2022–25: 10.0 / −0.4 / 40.7 / 25.1). VAR-XGB stays as the frozen v4/v5 reference.
+part of the v7 main configuration (VAR-XGB-MP-CF, §6.3), whose node margins are almost the
+same (2022–25: 14.2 / 4.2 / 52.9 / 37.3). VAR-XGB stays as the v4/v5 reference.
 
 ### 3.3 Data frequency: one rule
 
@@ -244,7 +267,8 @@ Publication lags are applied first.
 | 30y mortgage rate | weekly | quarter-end | C2 (MBS yield) | — |
 | CPI, unemployment, VIX, oil, fed funds (monthly) | monthly / daily | monthly (F1), quarterly mean (F2) | features | CPI, unemployment: 1 month |
 | Call Reports (USB + 318 banks) | quarterly | as reported; YTD income → quarterly | F2, C1 | peers: train on targets ≤ t−1 |
-| USB LCR disclosure | quarterly averages of daily values | rates per $ of deposits | layer ①, ② | 1 quarter |
+| USB LCR disclosure | quarterly averages of daily values | rates per $ of deposits (total HQLA, Level 2 HQLA, outflows) | layer ①, ② | 1 quarter |
+| Ginnie Mae share of agency MBS | quarterly (Call Report) | as reported | layer ② | — |
 
 **Why F1 is monthly.** Monthly origins triple the number of forecast evaluations: 192 months vs
 64 quarters, 2010–2025. Only the origin in the last month of quarter t with a 3-month horizon
@@ -275,7 +299,8 @@ deposits avoid mixing entities and timings.
 | NF_t | Net funding = deposits + other liabilities − HTM − loans − other assets (exogenous) |
 | E_t | Book equity: E_{t+1} = E_t + (1 − tax) P&L_{t+1} + other changes (taken from USB's actual path) |
 | CET1_t, RWA_t | Regulatory CET1 (AOCI excluded: USB is Category III and opted out) and RWA. GSE MBS risk weight 20% |
-| HQLA_t, NCO_t | LCR numerator (rule weights) and 30-day net outflows (USB's disclosed rate × deposits) |
+| HQLA_t, NCO_t | LCR numerator (rule weights, Level 2 capped at 40%) and 30-day net outflows (USB's disclosed rate × deposits, incl. its 85% reduced-LCR factor) |
+| L1_t, L2_t | Level 1 HQLA (reserves, Treasuries, Ginnie Mae MBS); Level 2A HQLA (85% of Fannie/Freddie MBS) |
 | D_{t+1}(s) | Stressed outflow over the next quarter (§3.2) |
 | C_min | Cash floor at every node, 1% of deposits |
 
@@ -304,9 +329,10 @@ run. It requires reserves + bills ≥ the full stressed outflow, so the stress i
 from cash in hand. Result:
 
 - Pays the stress from cash: margins at every node are positive.
-- No intra-quarter execution is needed: $0 vs $113–119mn in 2015–2022.
-- Costs little: $0.01–0.12bn of P&L per window.
-- Needs $20–34bn more secured borrowing to keep MBS carry.
+- No intra-quarter execution is needed: $0 vs $67–97mn for the model in 2015–2022.
+- Costs little in 2022–26: $0.04–0.09bn of P&L per window. In 2015–22 it earns $0.28bn more
+  than VAR-XGB (4.50 vs 4.22).
+- Needs $12–33bn more secured borrowing to keep MBS carry.
 
 It remains a conservative alternative configuration.
 
@@ -320,7 +346,7 @@ A full-immunization benchmark (IMM, net duration of the book = 0) shows the trad
 
 | Window | Model (VAR-XGB-MP-CF) | IMM |
 |---|---|---|
-| 2015–22, rates up | 3.96 | **5.93** |
+| 2015–22, rates up | 3.79 | **5.93** |
 | 2022–25 | **22.57** | 17.91 |
 
 IMM's volatility is 75–90% lower. It is a zero-risk-appetite reference point.
@@ -352,21 +378,21 @@ The single-period LP stays as a special case (H = 1) and as the v4/v5 reference.
 
 | Window | Single-period + nodes (VAR-XGB-CF) | **Multi-period + nodes (VAR-XGB-MP-CF)** | USB (M0) |
 |---|---|---|---|
-| 2015–22: cum P&L / vol / worst quarter | 4.15 / 1.78 / −5.93 | **3.96 / 1.83 / −6.09** | −2.00 / 2.70 / −10.12 |
-| 2022–25: cum P&L / vol / worst quarter | 22.58 / 1.36 / −0.17 | **22.57 / 1.36 / −0.19** | 21.34 / 1.80 / −1.58 |
-| 2025–26: cum P&L / vol / worst quarter | 2.64 / 0.64 / +0.51 | **2.64 / 0.65 / +0.50** | −0.15 / 1.08 / −1.27 |
+| 2015–22: cum P&L / vol / worst quarter | 4.08 / 1.78 / −5.93 | **3.79 / 1.83 / −6.09** | −2.00 / 2.70 / −10.12 |
+| 2022–25: cum P&L / vol / worst quarter | 22.57 / 1.36 / −0.16 | **22.57 / 1.36 / −0.19** | 21.34 / 1.80 / −1.58 |
+| 2025–26: cum P&L / vol / worst quarter | 2.63 / 0.64 / +0.50 | **2.63 / 0.65 / +0.50** | −0.15 / 1.08 / −1.27 |
 | Hard breaches (any window) | 0 | **0** | — |
 
 **Checks:**
 
-- With H = 1, C2-MP reproduces the single-period results exactly (4.148 = 4.148).
-- H = 8 gives almost the same result as H = 4 (2022–25: 22.51 vs 22.57).
+- With H = 1, C2-MP reproduces the single-period results exactly (4.084 = 4.084).
+- H = 8 gives almost the same result as H = 4 (2022–25: 22.49 vs 22.57).
 - The post-stress CET1 floor never binds. The lowest post-stress CET1 is 7.73%, against
   6.57% for USB.
 
 **What planning is worth.** The value of planning is the gain in planned 4-quarter P&L over
-fixing the first quarter at the single-period decision. It averages **$0.2–3.9mn per
-quarter**, under 0.1% of planned P&L.
+fixing the first quarter at the single-period decision. It averages **$0.2–3.4mn per
+quarter**, under 0.2% of planned P&L.
 
 - Realised results differ from the single-period model only within noise. The LP is nearly
   indifferent between 2y notes, 5y notes, reserves and swaps once the binding LCR and CET1
@@ -381,8 +407,8 @@ the forward plan above, at no material cost.
 
 | Stage | Quarter | Planned P&L | Equity | Reserves | MBS | Swaps | Borrowing |
 |---|---|---|---|---|---|---|---|
-| 0 (implemented) | 2026Q3 | 1.44 | 67.8 | 31.5 | 57.1 | 8.5 | 10.9 |
-| 1 | 2026Q4 | 1.63 | 69.0 | 5.2 | 58.0 | 21.0 | 9.9 |
+| 0 (implemented) | 2026Q3 | 1.44 | 67.8 | 27.7 | 57.1 | 8.5 | 7.1 |
+| 1 | 2026Q4 | 1.63 | 69.0 | 1.3 | 58.0 | 21.0 | 6.0 |
 | 2 | 2027Q1 | 1.67 | 70.3 | 0.0 | 47.6 | 0.0 | 10.5 |
 | 3 | 2027Q2 | 1.71 | 71.6 | 0.0 | 39.8 | 0.0 | 36.1 |
 
@@ -424,7 +450,7 @@ strategy stands; they are not additional objectives.
 | Our layer / measure | Industry standard | Relationship |
 |---|---|---|
 | ① Cash flow, payment nodes and 90-day survival | Regulation YY internal liquidity stress tests (several horizons incl. 30 and 90 days) | custom, same purpose |
-| ② LCR | 12 CFR 249 LCR ≥ 100% | proxy: rule weights, outflow rates from USB's disclosure |
+| ② LCR | 12 CFR 249 LCR ≥ 100% | proxy: rule weights incl. the Level 2 cap and Ginnie Mae as Level 1; outflow rates from USB's disclosure |
 | ③ CET1 hit under six shocks | BCBS IRRBB ΔEVE (outlier test 15% of Tier 1) | partial: securities + swaps only, after tax, / RWA |
 | C2-MP post-stress CET1 ≥ 4.5% | stress capital buffer framework, post-stress minimum 4.5% | custom stress, standard threshold |
 | reported: NSFR proxy, ΔNII ±200bp, leverage | 12 CFR 249 NSFR; IRRBB ΔNII; 12 CFR 217 leverage | proxies (`results/v6_risk_measures.csv`) |
@@ -433,10 +459,10 @@ USB vs the v7 model:
 
 | Window | Strategy | LCR avg / min | Worst ΔEVE, % CET1 | Min CET1 | Min post-stress CET1 | Min 90-day margin, % deposits |
 |---|---|---|---|---|---|---|
-| 2015–22 | USB (M0) | 1.38 / 1.11 | 40.6 | 9.88% | 6.57% | 5.2 |
-| 2015–22 | VAR-XGB-MP-CF | 1.43 / 1.17 | 20.8 | 9.85% | 7.73% | 7.4 |
-| 2022–25 | USB (M0) | 1.25 / 1.07 | 16.6 | 10.18% | 8.49% | 7.2 |
-| 2022–25 | VAR-XGB-MP-CF | 1.12 / 1.00 | 13.8 | 10.10% | 8.54% | 5.2 |
+| 2015–22 | USB (M0) | 1.33 / 1.05 | 40.6 | 9.88% | 6.57% | 5.2 |
+| 2015–22 | VAR-XGB-MP-CF | 1.26 / 1.00 | 20.8 | 9.85% | 7.73% | 7.4 |
+| 2022–25 | USB (M0) | 1.25 / 1.10 | 16.6 | 10.18% | 8.49% | 7.1 |
+| 2022–25 | VAR-XGB-MP-CF | 1.06 / 1.00 | 13.8 | 10.10% | 8.54% | 7.3 |
 
 ## 9. Caveats
 
@@ -447,18 +473,23 @@ USB vs the v7 model:
 - **After-the-fact results.** DED, IMM, VAR-XGB-CF and the v7 main VAR-XGB-MP-CF were
   evaluated after the pre-registered 2015–2022 test. Their results there are descriptive.
 - **Significance tests.** The block bootstrap (`bt_robustness.py`) now includes the v7 main.
-  Against USB (M0) its volatility reduction is significant in both long windows (−0.87
-  [−1.30, −0.27] in 2015–22, −0.43 [−0.75, −0.09] in dev) and its return gain is not.
-  Against the v4/v5 main VAR-XGB, the P&L difference is not significant (−0.54 [−0.98, 0.28]
-  and −0.03 [−0.09, 0.01]). See `usb_vs_model_en.md`, §2.1.
+  Against USB (M0) its volatility reduction is significant at 90% in both long windows (−0.87
+  [−1.31, −0.27] in 2015–22, −0.43 [−0.75, −0.09] in dev) and its return gain is not. In dev
+  the 95% interval only just excludes zero: 13 quarters. Against VAR-XGB, the P&L difference
+  is not significant (−0.43 [−1.03, 0.65] and +0.00 [−0.08, 0.06]). See
+  `usb_vs_model_en.md`, §2.1.
+- **LCR proxy.** The Level 2 split of HQLA outside the pool is calibrated to USB's disclosed
+  Level 2 total. Agency CMOs are assumed to have the same Ginnie Mae share as pass-throughs.
+  Before 2022Q3 the disclosure rates are frozen (as before).
 
 ## 10. Reproduction
 
 ```
+python src/collect_data.py usb_extra        # incl. Ginnie Mae / agency MBS split (SCGNM, SCGTY)
 python src/backtest.py dev | oos | holdout   # all strategies incl. VAR-XGB-MP-CF (main), VAR-XGB-CF, DED, IMM
-python src/forward_test.py                   # 2026Q3 forward decision (earlier rows unchanged)
+python src/backtest.py forward               # 2026Q3 forward decision (re-recorded 2026-12-12, LCR update)
 python src/backtest.py oos mp_horizon=1      # C2-MP = single period check; also dev mp_horizon=8,
 python src/backtest.py dev max_trade=0.1     # dev/oos max_trade=0.1
 python src/v6_experiments.py                 # tables in results/v6_*.csv
-python tests/test_alm.py                     # 17 checks
+python tests/test_alm.py                     # 20 checks
 ```
