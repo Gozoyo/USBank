@@ -150,7 +150,8 @@ path-wise checks and a 4-quarter forward plan at a cost of at most $0.43bn over 
 **The robust difference is risk, not return.**
 
 - The volatility, worst-quarter and drawdown reductions hold in every window.
-- The volatility reduction is significant in both long windows.
+- The volatility reduction is significant in both long windows against M0. Against USB with
+  its own hedges it is significant only in 2015–2022 (Section 2.5).
 - The return advantage is positive in every window but not statistically significant.
 
 The model's P&L is highly correlated with USB's (0.92–0.93). It runs the same franchise
@@ -160,7 +161,7 @@ balance sheet and changes the *mix* at the margin; it is not a different bank.
 
 | | 2015–2022 USB | Model | Dev USB | Model | Holdout USB | Model |
 |---|---|---|---|---|---|---|
-| Average LCR | **1.33** | 1.26 | **1.25** | 1.06 | **1.11** | 1.01 |
+| Average LCR | **1.33** | 1.26 | **1.25** | 1.05 | **1.11** | 1.01 |
 | Minimum LCR | **1.05** | 1.00 | **1.10** | 1.00 | **1.06** | 1.00 |
 | Max CET1 hit, worst IRRBB shock (bp) | 468 | **213** | 212 | **169** | 206 | 204 |
 | Minimum CET1 incl. AOCI (%) | 7.02 | **8.06** | 10.83 | 10.76 | 12.09 | **12.34** |
@@ -283,6 +284,53 @@ If rates had fallen steadily over the sample, the return comparison would likely
 while the volatility and capital-shock advantages would remain. That is why we present the
 risk reduction, not the return, as the main result.
 
+### 2.5 Robustness: a benchmark with USB's own hedges (M0-H)
+
+M0 has no swaps, because the Call Report does not show which swaps hedge securities. USB's
+10-Ks do. We added a second benchmark, **M0-H**: USB's actual book plus its disclosed pay
+fixed/receive floating fair-value-hedge swaps, modelled as 5y payer swaps (`USB_PAYFIX` in
+`src/backtest.py`; interpolated between reporting dates).
+
+| Year-end | 2014–2019 | 2020 | 2021 | 2022 | 2023 | 2024 |
+|---|---|---|---|---|---|---|
+| Pay-fixed hedge notional, $bn | 0 | 0.1 | 16.65 | 5.54 | 24.14 | 29.74 |
+
+From 2025 the 10-Qs give quarter-ends ($bn): 2025Q1 28.28, Q2 28.36, Q3 26.61, Q4 25.15;
+2026Q1 24.27, Q2 23.27, Q3 25.92.
+
+Up to 2019 USB's fair value hedges covered only its fixed-rate debt, which is outside our
+pool. Source: derivatives note of each 10-K (FY2014–FY2025) and 10-Q (2025–2026), SEC EDGAR
+XBRL R pages.
+
+| | 2015–2022 M0 | M0-H | Model | Dev M0 | M0-H | Model | Holdout M0 | M0-H | Model |
+|---|---|---|---|---|---|---|---|---|---|
+| Cumulative P&L | −2.00 | −0.26 | **3.79** | 21.34 | 21.32 | **22.57** | −0.15 | 1.26 | **2.63** |
+| Quarterly P&L volatility | 2.70 | 2.55 | **1.83** | 1.80 | **1.35** | 1.36 | 1.08 | 0.72 | **0.65** |
+| Worst quarter | −10.12 | −9.31 | **−6.09** | −1.58 | −0.47 | **−0.19** | −1.27 | −0.35 | **+0.50** |
+| Max CET1 hit, worst IRRBB shock (bp) | 468 | 453 | **213** | 212 | 169 | 169 | 206 | **171** | 204 |
+| Net duration (yrs) | 3.94 | 3.88 | **2.65** | 2.77 | 2.07 | **2.05** | 3.11 | **2.33** | 2.73 |
+
+Block bootstrap, model minus M0-H (90% intervals):
+
+| Window | Cumulative P&L difference | Volatility difference |
+|---|---|---|
+| 2015–2022 | +4.05 [−7.23, 14.67] | **−0.73 [−1.08, −0.26]** (95%: [−1.14, −0.20]) |
+| Dev | +1.25 [−0.50, 2.62] | +0.02 [−0.11, 0.15] |
+
+**Reading.**
+
+- **2015–2022: the risk result holds.** USB hedged almost nothing before 2021, so M0-H is close
+  to M0. The model's volatility is still significantly lower, at 90% and at 95%.
+- **2022–2025: the risk result disappears.** Once USB's hedges are included, USB's net
+  duration, P&L volatility and CET1 hit are the same as the model's (2.07 vs 2.05 years, 1.35
+  vs 1.36, 169 vs 169bp). The earlier dev volatility advantage (−0.43) came from the benchmark leaving
+  out USB's hedges.
+- **The model hedged earlier.** USB built its hedges in 2021 and from 2023, after the hiking
+  cycle had started; at end-2022 it had only $5.5bn. The model ran $34bn of payer swaps on
+  average already in 2015–2022. This timing explains most of the 2015–2022 gap: a rule that
+  holds the rate-shock budget fixed hedges before the shock, not after.
+- **Return is not significantly different in any window**, against either benchmark.
+
 ## 3. Conclusions for the paper
 
 1. **Model performance vs the bank's assumptions.**
@@ -301,8 +349,10 @@ risk reduction, not the return, as the main result.
    The net effect is a **shorter net duration than USB**.
 3. **Performance.**
    - Return is similar or higher in every window, but not significantly.
-   - **Volatility, worst quarter and drawdown are lower in every window**, and the volatility
-     reduction is significant in both long windows.
+   - **Volatility, worst quarter and drawdown are lower in every window** against USB's book
+     without hedges. Against USB with its disclosed hedges (Section 2.5), the volatility
+     reduction is significant only in 2015–2022, before USB hedged; in 2022–2025 the two are
+     the same.
    - The worst-case CET1 rate shock is up to 55% smaller.
    - The cost is a thinner cash and LCR cushion, handled by the committed line and the
      execution module at $1–97mn.
@@ -319,8 +369,14 @@ risk reduction, not the return, as the main result.
   accounting, AFS→HTM transfers and intra-quarter trades are not visible in the Call Report
   data we use, so "USB swaps = 0" means "not modelled", not "USB never hedged". USB did use
   fair-value hedges of AFS securities in 2022–23. Leaving them out overstates M0's rate risk in
-  dev, so part of the model's dev volatility advantage may come from the benchmark. Adding
-  USB's disclosed hedge notional (10-K) to M0 is the natural next check.
+  dev. Section 2.5 adds them (benchmark M0-H): the dev volatility advantage then disappears,
+  while the 2015–2022 one remains. Notionals are interpolated between reporting dates; the hedges' maturity
+  and the portfolio-layer structure are not modelled.
+- **LCR disclosure gap (fixed 2026-12-12).** USB's 2023Q3 disclosure is missing from our data. It used to be
+  filled by linear interpolation, which used the 2024Q1 disclosure (published May 2024) in the
+  2023Q4 and 2024Q1 decisions: a look-ahead. It is now filled by carrying 2023Q2 forward, so a
+  decision uses only published disclosures. The 2023Q4 disclosure was added from the original
+  PDF. The effect is limited to the LCR of those two decisions; P&L is unchanged to $1mn.
 - Average LCRs are our proxy, calibrated to USB's disclosed LCR with a one-quarter lag.
   Before 2022Q3 they use the frozen earliest disclosure. The Level 2 split of HQLA outside the
   pool is calibrated to USB's disclosed Level 2 total. Agency CMOs are assumed to have the same

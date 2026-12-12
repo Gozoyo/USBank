@@ -462,7 +462,7 @@ USB vs the v7 model:
 | 2015–22 | USB (M0) | 1.33 / 1.05 | 40.6 | 9.88% | 6.57% | 5.2 |
 | 2015–22 | VAR-XGB-MP-CF | 1.26 / 1.00 | 20.8 | 9.85% | 7.73% | 7.4 |
 | 2022–25 | USB (M0) | 1.25 / 1.10 | 16.6 | 10.18% | 8.49% | 7.1 |
-| 2022–25 | VAR-XGB-MP-CF | 1.06 / 1.00 | 13.8 | 10.10% | 8.54% | 7.3 |
+| 2022–25 | VAR-XGB-MP-CF | 1.05 / 1.00 | 13.8 | 10.10% | 8.54% | 7.4 |
 
 ## 9. Caveats
 
@@ -477,7 +477,14 @@ USB vs the v7 model:
   [−1.31, −0.27] in 2015–22, −0.43 [−0.75, −0.09] in dev) and its return gain is not. In dev
   the 95% interval only just excludes zero: 13 quarters. Against VAR-XGB, the P&L difference
   is not significant (−0.43 [−1.03, 0.65] and +0.00 [−0.08, 0.06]). See
-  `usb_vs_model_en.md`, §2.1.
+  `usb_vs_model_en.md`, §2.1. Against a benchmark that includes USB's disclosed hedges (M0-H,
+  §2.5 there), the reduction holds in 2015–22 (−0.73 [−1.08, −0.26]) but not in dev (+0.02
+  [−0.11, 0.15]).
+- **LCR disclosure gap (fixed 2026-12-12).** USB's 2023Q3 disclosure is missing from our data. It used to be
+  filled by linear interpolation, which used the 2024Q1 disclosure (published May 2024) in the
+  2023Q4 and 2024Q1 decisions: a look-ahead. It is now filled by carrying 2023Q2 forward, so a
+  decision uses only published disclosures. The 2023Q4 disclosure was added from the original
+  PDF. The effect is limited to the LCR of those two decisions; P&L is unchanged to $1mn.
 - **LCR proxy.** The Level 2 split of HQLA outside the pool is calibrated to USB's disclosed
   Level 2 total. Agency CMOs are assumed to have the same Ginnie Mae share as pass-throughs.
   Before 2022Q3 the disclosure rates are frozen (as before).

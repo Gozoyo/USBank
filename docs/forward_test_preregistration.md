@@ -107,3 +107,21 @@ aa4c63551b1e88e5295aff42570004e514655e1ed25b84c90c3a67b8b3a8bcd8  src/forward_te
 4ace8f395bb7e37db51da4b07110d1c7f6f640777c48f84aef5750cd4633e1e3  results/f1_forecasts_forward.csv
 e9badf547a90a4ba9bed6c518c541521d7e2396fd88c8e58657c2d2be2d64f5f  results/f2c_usb_grid_forward.csv
 ```
+
+## Amendment 2 (2026-12-12): benchmark with USB's hedges; LCR disclosure gap
+
+Two changes, still before any outcome exists. Neither changes a recorded decision: the
+decisions in Amendment 1 are unchanged.
+
+- A second benchmark, **M0-H** (USB's actual book plus its disclosed pay-fixed fair-value-hedge
+  swaps, from its 10-K and 10-Q filings), is added as an extra row of `bt_log_forward.csv`.
+- The missing 2023Q3 LCR disclosure is now carried forward from 2023Q2 instead of
+  interpolated, and the 2023Q4 disclosure was added. This affects only the 2023Q4 and 2024Q1
+  decisions of the backtest, not the 2026Q3 decision, which uses the 2026Q2 disclosure.
+
+New hashes:
+
+```
+d6c9c3a53a9cb79e5bb42042ab7e069358536b7e7ab9d7dd7ff8b25c43061396  src/backtest.py
+cf6b43f5fd53529f1d3566a8a87c9b20adf9264ac1f683d31c6408bf4d636ce1  results/bt_log_forward.csv
+```

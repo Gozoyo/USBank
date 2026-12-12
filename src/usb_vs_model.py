@@ -130,6 +130,10 @@ def strategy_layer() -> pd.DataFrame:
         mm = d[d["strategy"] == MAIN].sort_values("qtr").reset_index(drop=True)
         out.append({"window": f"{w} {span}", "strategy": "USB actual (M0)", **metrics(m0, None, d5)})
         out.append({"window": f"{w} {span}", "strategy": f"model ({MAIN})", **metrics(mm, m0, d5)})
+        mh = d[d["strategy"] == "M0-H"].sort_values("qtr").reset_index(drop=True)
+        if len(mh):                    # USB actual + its disclosed pay-fixed hedges (10-K)
+            out.append({"window": f"{w} {span}", "strategy": "USB actual + hedges (M0-H)",
+                        **metrics(mh, m0, d5)})
     return pd.DataFrame(out)
 
 

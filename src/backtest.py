@@ -62,7 +62,27 @@ STRATS = {  # name: (F1 centre model, F1 error model, F2 model, rate-linked depo
     "DED": ("VAR", "VAR", "XGB", True),          # + bond dedication of the stressed demand (v6)
     "IMM": ("VAR", "VAR", "XGB", True),          # + duration immunization of the book (v6)
 }
-ORDER = ["M0", "M1"] + list(STRATS)
+ORDER = ["M0", "M1"] + list(STRATS) + ["M0-H"]
+# M0-H: USB's actual book plus its disclosed pay-fixed fair-value-hedge swaps (10-K derivatives
+# note, pay fixed/receive floating fair-value-hedge notional at Dec 31, $bn), modelled as 5y
+# payer swaps. 10-Ks FY2014-FY2024: 2014-2019 none (fair value hedges covered fixed-rate debt
+# only); 2020 0.1; 2021 16.65; 2022 5.542; 2023 24.139; 2024 29.739. From 2025 quarterly
+# (10-Qs and FY2025 10-K). Interpolated linearly between dates; held flat after the last one.
+USB_PAYFIX = {"2019Q4": 0.0, "2020Q4": 0.100, "2021Q4": 16.650, "2022Q4": 5.542, "2023Q4": 24.139,
+              "2024Q4": 29.739, "2025Q1": 28.279, "2025Q2": 28.364, "2025Q3": 26.614,
+              "2025Q4": 25.154, "2026Q1": 24.270, "2026Q2": 23.270, "2026Q3": 25.917}
+
+
+def usb_payfix(t: str) -> float:
+    ks = sorted(USB_PAYFIX)
+    if t < ks[0]:
+        return 0.0
+    if t >= ks[-1]:
+        return USB_PAYFIX[ks[-1]]
+    i = max(j for j, k in enumerate(ks) if k <= t)
+    a, b = ks[i], ks[i + 1]
+    w = (pd.Period(t, "Q") - pd.Period(a, "Q")).n / (pd.Period(b, "Q") - pd.Period(a, "Q")).n
+    return (1 - w) * USB_PAYFIX[a] + w * USB_PAYFIX[b]
 # v5 switches (CLI key=value overrides; defaults = v5 main configuration)
 PARAMS.update({"exec_on": 1.0,          # Liquidity Execution Module on (0 = v4 ledger)
                "shrink": -1.0,          # F1 shrinkage lambda; -1 = real-time combination weight
@@ -131,7 +151,8 @@ def lcr_rows() -> pd.DataFrame:
     out["nondep_rate"] = nondep / base
     out["dep_runoff_rate"] = (d["row_5_weighted"] + d["row_10_weighted"] + d["row_11_weighted"]) / 1e3 / base
     full = pd.period_range("2022Q3", out["qtr"].max(), freq="Q").astype(str)
-    out = out.set_index("qtr").reindex(full).interpolate()
+    # a missing disclosure (2023Q3) carries the last published one forward: no look-ahead
+    out = out.set_index("qtr").reindex(full).ffill()
     # Before 2022Q3 the rows are not in our data: the earliest disclosure's RATES (per $ of
     # deposits) are held constant (frozen proxy, flagged lag_ok=False in the log).
     early = pd.period_range("2005Q1", "2022Q2", freq="Q").astype(str)
@@ -350,10 +371,12 @@ def run(mode: str, tag: str = "") -> None:
             info = {"qtr": t, "strategy": m, "status": "ok", "lag_ok": cal["lag_ok"]}
             x_prev = s["x"]
             sc = None
-            if m == "M0" or (m == "M1" and static is not None):
-                if m == "M0":
+            if m in ("M0", "M0-H") or (m == "M1" and static is not None):
+                if m in ("M0", "M0-H"):
                     x, e = m0_holdings(b_t)
-                    b, k, h = b_t["borrow"], 0.0, 0.0
+                    b, k, h = b_t["borrow"], 0.0, (usb_payfix(t) if m == "M0-H" else 0.0)
+                    if m == "M0-H":                  # accumulated swap P&L sits in reserves
+                        x = x.copy(); x[0] += s["eq"] - st["M0"]["eq"]
                 else:
                     info["status"] = "held"
                     b = static["b_ratio"] * b_t["assets"]

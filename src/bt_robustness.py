@@ -28,7 +28,9 @@ for case, fname in CASES.items():
     rng = np.random.default_rng(0)
     starts = rng.integers(0, T - BLOCK + 1, (N_BOOT, int(np.ceil(T / BLOCK))))
     idx = (starts[:, :, None] + np.arange(BLOCK)).reshape(N_BOOT, -1)[:, :T]
-    for ref in ["M0", "VAR-XGB"]:
+    for ref in ["M0", "VAR-XGB", "M0-H"]:
+        if ref not in P.columns:
+            continue
         for m in P.columns.drop(ref):
             d = (P[m] - P[ref]).values
             d_cum = d[idx].sum(1)
