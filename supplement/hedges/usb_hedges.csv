@@ -1,0 +1,15 @@
+date,fv_payfixed_usd_mn,cf_payfixed_usd_mn,source,location,note
+2014-12-31,0,6020,inputs/bank_filings/USB-10-K-2015-Exhibit13.htm,"Note 'Derivative Instruments', table 'asset and liability management derivative positions', Dec 31 2014 column","No fair value pay-fixed swaps (only receive-fixed FV hedges of debt). Cash flow pay-fixed = 272 asset side + 5,748 liability side"
+2015-12-31,0,6781,inputs/bank_filings/USB-10-K-2015-Exhibit13.htm,"same table, Dec 31 2015","Cash flow pay-fixed = 1,772 + 5,009"
+2016-12-31,0,6059,inputs/bank_filings/USB-10-K-2016-Exhibit13.htm,"same table, Dec 31 2016","Cash flow pay-fixed = 3,272 + 2,787"
+2017-12-31,0,3772,inputs/bank_filings/USB-10-K-2018-Exhibit13.htm,"same table, Dec 31 2017","Cash flow pay-fixed = 3,772 + 0"
+2018-12-31,0,11742,inputs/bank_filings/USB-10-K-2018-Exhibit13.htm,"same table, Dec 31 2018","Cash flow pay-fixed = 7,422 + 4,320. A separate 4,333 pay-fixed under 'other economic hedges' (MSR hedging) is excluded"
+2019-12-31,0,8682,inputs/bank_filings/USB-10-K-2019-Exhibit13.htm,"same table, Dec 31 2019","Cash flow pay-fixed = 1,532 + 7,150"
+2020-12-31,100,3250,inputs/bank_filings/USB-10-K-2021-Exhibit13.htm,"ALM derivative positions table, Dec 31 2020 comparative column","Fair value pay-fixed 100 as shown in the FY2021 report; the FY2020 report (USB-10-K-2020-Exhibit13.htm) showed none (receive-fixed 8,500 there vs 8,400 + 100 pay-fixed here). Cash flow pay-fixed 3,250 (liability side)"
+2021-12-31,16650,0,inputs/bank_filings/USB-10-K-2021-Exhibit13.htm,"ALM derivative positions table, Dec 31 2021 column","Matches the Dec 31 2021 comparative column in USB-10-K-2022-Exhibit13.htm"
+2022-12-31,5542,0,inputs/bank_filings/USB-10-K-2022-Exhibit13.htm,"ALM derivative positions table, Dec 31 2022 column","Matches the Dec 31 2022 comparative column in USB-10-K-2023-AnnualReport.htm. Cash flow receive-fixed 14,300 (hedging floating-rate assets) not counted"
+2023-12-31,24139,0,inputs/bank_filings/USB-10-K-2023-AnnualReport.htm,"ALM derivative positions table, Dec 31 2023 column",
+2024-12-31,29739,0,inputs/bank_filings/USB-10-K-2025-Exhibit13.htm,"printed p.110, ALM derivative positions table, Dec 31 2024 column","Fair value hedges, pay fixed/receive floating swaps; hedge 'available-for-sale investment securities and fixed-rate debt' (EX-13 accounting policy note); pay-fixed side hedges fixed-rate assets"
+2025-12-31,25154,1000,inputs/bank_filings/USB-10-K-2025-Exhibit13.htm,"printed p.110, Dec 31 2025 column","Fair value pay-fixed; cash flow pay-fixed 1,000"
+2026-06-30,23270,0,inputs/bank_filings/USB-10-Q-2Q26.pdf,"printed p.55, ALM derivative positions table, June 30 2026 column",
+2026-09-30,25917,0,inputs/bank_filings/USB-10-Q-3Q26.htm,"printed p.55, ALM derivative positions table, September 30 2026 column",
