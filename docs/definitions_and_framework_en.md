@@ -1,5 +1,8 @@
 # Framework, definitions and time structure (v7)
 
+> The consolidated write-up, with full equations and the v8 analyses (ML decision value, 2026
+> energy shock, dedication vs immunization), is [final_report_en.md](final_report_en.md).
+
 Date: 2026-12-11, LCR rule update 2026-12-12 · Framework unchanged: **F1 → F2 → C1 → C2**, objective unchanged:
 **maximise expected return**
 

@@ -15,6 +15,8 @@ are in-sample.
 
 ## Reports
 
+- **Final report (v8): `docs/final_report_en.md`** — full method (F1/F2 math, liquidity supply and demand, C1 state equations, C2, execution), model vs USB, dedication vs immunization, ML decision value, 2026 energy-shock case study.
+
 - **System v5 report (latest):** [docs/system_v5_report_en.md](docs/system_v5_report_en.md). Covers the Liquidity Execution Module, constraint attribution (slack, shadow price, binding frequency), forecast shrinkage, the robustness grid, the validation chain, and a pre-registered forward test ([docs/forward_test_preregistration.md](docs/forward_test_preregistration.md)).
 - **Framework, definitions and time structure (v7):** [docs/definitions_and_framework_en.md](docs/definitions_and_framework_en.md). Maximise return subject to three layers: Cash Flow (payment nodes day 1/7/30/90, the bond-dedication time structure), Regulatory Liquidity (30-day LCR) and Capital Defence (rate-shock loss vs capital, swaps). Covers which resource covers which risk (liquidity buffer vs capital), what the F2 quantile is (and why it is not a VaR), one data-frequency rule, the dedication / immunization benchmarks, the multi-period C2, and why each model was chosen. v7 main configuration: VAR-XGB-MP-CF, a rolling 4-quarter (multi-period) LP with all three layers.
 - **Our system vs USB's existing practice:** [docs/usb_vs_model_en.md](docs/usb_vs_model_en.md). Compares model performance (F1 vs the bank's forward-curve baseline, F2 vs the regulatory run-off assumption) and strategy (balance sheet, risk, regulatory metrics, P&L by rate regime) with what USB actually does; the strategy side uses the v7 main, VAR-XGB-MP-CF.
@@ -61,6 +63,9 @@ python src/backtest.py dev lcr_min=1.1    # LCR management buffer (also 1.2, and
 python tests/test_alm.py
 python tests/test_timeline.py      # periods and information cutoffs (no look-ahead)
 python src/timeline_figure.py      # results/fig_timeline.png
+python src/scope_figure.py         # results/fig_balance_sheet_scope.png
+python src/ml_value.py             # ML decision value: results/ml_value*.csv
+python src/energy_case.py          # 2026 energy shock: results/energy_case_*.csv, fig_energy_case.png
 python deck/deck_data.py && python deck/build_deck.py   # slide deck deck/USB_ALM_deck.pptx (native charts)
 ```
 

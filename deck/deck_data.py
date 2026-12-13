@@ -114,5 +114,29 @@ cov += [{"name": "Call Reports, 318 banks (FDIC)", "start": 2005, "end": 2026},
         {"name": "USB LCR disclosures", "start": 2022, "end": 2026}]
 out["coverage"] = cov
 out["lcr_proxy_vs_disc"] = None
+
+# ---- v8: why VAR, ML decision value, energy case, F2 own-history vs peers, dedication / immunization
+lam = {}
+for w in W:
+    g = pd.read_csv(RES / f"bt_log_{w}.csv"); g = g[g["strategy"] == "VAR-XGB"]
+    lam[w] = {c: r2(g[f"lam_{c}"].mean()) for c in "LSC"}
+out["lam"] = lam
+mv = pd.read_csv(RES / "ml_value.csv")
+out["mlv"] = {f"{r.setting}|{r.window}|{r.strategy}": {"pnl": r2(r.cum_pnl_bn), "vol": r2(r.pnl_vol_bn),
+              "surv": r2(r.min_survival_bn), "hard": int(r.hard_breach_q)} for r in mv.itertuples()}
+ma = pd.read_csv(RES / "ml_value_alloc.csv")
+out["mla"] = {f"{r.setting}|{r.window}|{r.strategy}": r2(r.alloc_dist_bn) for r in ma.itertuples()}
+eq = pd.read_csv(RES / "energy_case_quarters.csv")
+out["energy_q"] = eq.round(4).to_dict("records")
+out["energy_f2"] = pd.read_csv(RES / "energy_case_f2.csv").round(2).to_dict("records")
+out["energy_fwd"] = pd.read_csv(RES / "energy_case_forward_mark.csv").round(2).to_dict("records")
+u = pd.read_csv(RES / "f2_usb_2023.csv")
+out["f2_own"] = {f"{r.target_qtr}|{r.model}": {"y": r2(r.y), "q05": r2(r["q0.05"])} for _, r in u.iterrows()}
+bs = {w: pd.read_csv(RES / f"bt_summary_{w}.csv").set_index("strategy") for w in W}
+out["dedimm"] = {w: {m: {"pnl": r2(bs[w].loc[m, "cum_pnl_bn"]), "vol": r2(bs[w].loc[m, "pnl_vol_bn"]),
+                         "surv": r2(bs[w].loc[m, "min_survival_margin_bn"]), "lcr": r2(bs[w].loc[m, "min_lcr"]),
+                         "cet1": r2(bs[w].loc[m, "max_cet1_hit_bp"]), "exec_q": int(bs[w].loc[m, "exec_q"]),
+                         "exec_mn": r2(bs[w].loc[m, "exec_cost_mn"]), "raised": r2(bs[w].loc[m, "exec_raised_bn"])}
+                     for m in ["DED", "IMM", MAIN, "M0", "M0-H"]} for w in W}
 (ROOT / "deck" / "deck_data.json").write_text(json.dumps(out, indent=1, default=float))
 print("ok", len(out["qtrs"]), "quarters")

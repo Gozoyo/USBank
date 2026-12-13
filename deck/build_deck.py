@@ -274,6 +274,14 @@ for i, (k, t, d, o, c) in enumerate(mods):
 note(s, "Information at the end of quarter t: market data at t, USB's balance sheet at t, LCR disclosure for t−1, peer "
         "data to t−1. Realised outcomes enter only C1, after the decision.", 6.05)
 
+# ================================================================== scope (v8)
+s = slide("Balance sheet scope: what C2 decides, what is given",
+          "USBNA Call Report, 2026Q2, $bn. The pool absorbs whatever deposits and loans do: Reserves + AFS = NF + b + E",
+          notes=("Only the liquidity pool, secured borrowing and swaps are decided. Loans, HTM and other items are read from "
+                 "each quarter's Call Report. Deposits are exogenous but stressed by F2. Equity starts at USB's book "
+                 "equity and then accumulates the strategy's own P&L."))
+s.shapes.add_picture(str(HERE.parent / "results" / "fig_balance_sheet_scope.png"), Inches(1.5), Inches(1.55), width=Inches(10.3))
+
 # ================================================================== 4 resource ↔ risk
 s = slide("Each risk is covered by its own resource", "Cash pays cash needs; capital absorbs losses: they are not interchangeable",
           notes=("This answers the comment that normal liquidity management and tail-risk defence were mixed. A $20bn "
@@ -337,6 +345,26 @@ bullets(s, ["The forward curve is the bank's own baseline and the best centre fo
             "F1's drift is shrunk toward no change, with a weight estimated in real time.",
             "F1 sizes the scenario fan from its real-time errors; it does not bet on rates."], 8.9, 2.55, 3.6, 3.6, size=15)
 
+# ================================================================== F1 why VAR (v8)
+lm = D["lam"]; mv = D["mlv"]
+s = slide("Why the scenarios use VAR, not the forward curve",
+          "Real-time shrinkage weight λ on the VAR forecast (0 = no change, 1 = full VAR), average per period",
+          notes=("The forward curve's lower RMSE is not significant (DM −0.38). The level factor is shrunk fully to "
+                 "no change in every quarter; VAR only informs the slope. VAR is used because a scenario set needs a "
+                 "joint error distribution, which VAR provides; the forward curve is one path. With the forward curve as "
+                 "the centre (FWD-XGB) decisions differ but outcomes do not, so we keep the pre-registered model."))
+chart(s, XL_CHART_TYPE.COLUMN_CLUSTERED, ["Level", "Slope", "Curvature"],
+      [(lab, [lm[k][c] for c in "LSC"]) for lab, k in W3], 0.6, 1.7, 6.2, 4.6, [PALE, MODEL, USB],
+      labels=True, fmt="0.00", ymin=0, ymax=1, yfmt="0.0", gap=60)
+rows = [["Single-period C2, cum. P&L / vol, $bn", "Test A", "Validation", "Test B"]]
+for lab, k in [("VAR centre (main)", "VAR-XGB"), ("Forward curve centre", "FWD-XGB"), ("No-change centre", "RW-XGB")]:
+    rows.append([lab] + [f"{mv[f'base|{w}|{k}']['pnl']:.2f} / {mv[f'base|{w}|{k}']['vol']:.2f}" for w in ["oos", "dev", "holdout"]])
+table(s, rows, 7.1, 1.75, 5.6, [2.3, 1.1, 1.1, 1.1], row_h=0.55, size=12)
+bullets(s, ["Forward curve beats no change by 0.6bp at 3 months: not significant (DM t = −0.38).",
+            "λ(level) = 0 always: the level forecast is no change; VAR only tilts the slope.",
+            "A scenario set needs a joint error distribution; VAR's real-time errors size the fan.",
+            "Same outcomes with either centre; the main model was frozen and pre-registered."], 7.1, 4.15, 5.6, 2.3, size=14)
+
 # ================================================================== 8 F2
 s = slide("F2: peer banks show USB what its tail looks like",
           "Share of quarters with USB's deposit growth below the forecast 5% quantile, 2015–25 (target 5%)",
@@ -354,6 +382,52 @@ note(s, f"USB's own history understates its tail ({fb['USB own history']:.1f}% b
         f"({fb['F2 (peer-trained, rate-conditional)']:.1f}%); its one miss is {', '.join(f2_miss)} (−4.1%). The LCR run-off "
         "(−18.5% in 30 days) is never breached: it is a stress, not a forecast.", 6.4)
 
+# ================================================================== F2 why peers (v8)
+fo = D["f2_own"]; ef = D["energy_f2"]
+s = slide("Why USB's own history understates its deposit tail",
+          "Forecast 5% quantile of USB's next-quarter deposit growth vs the realised value, %",
+          notes=("USB has about 80 quarters, none of them a run; an empirical quantile cannot fall below what was "
+                 "observed and is far milder. The peer panel (318 banks) borrows the cross-section: banks with USB-like "
+                 "balance sheets that were hit by the 2022–23 rate shock. Conditioning on the rate scenario widens the "
+                 "tail as rates rise. Cost: slightly higher pinball loss in calm quarters (0.27 vs 0.21)."))
+chart(s, XL_CHART_TYPE.COLUMN_CLUSTERED, ["2022Q4", "2023Q1"],
+      [("Realised", [fo[f"{q}|GX"]["y"] for q in ["2022Q4", "2023Q1"]]),
+       ("USB own history", [fo[f"{q}|U1"]["q05"] for q in ["2022Q4", "2023Q1"]]),
+       ("Peer-trained XGB", [fo[f"{q}|GX"]["q05"] for q in ["2022Q4", "2023Q1"]])],
+      0.6, 1.7, 5.9, 4.6, [INK, USB, MODEL], labels=True, fmt="0.0", ymin=-6, ymax=0, yfmt="0", gap=60,
+      title="Rate-shock quarters")
+chart(s, XL_CHART_TYPE.COLUMN_CLUSTERED, ["No rate change", "Realised 2026 move", "Fed +100bp, 10y +75bp"],
+      [("USB own history", [r["USB_own_history_q05_pct"] for r in ef[:3]]),
+       ("Peer-trained XGB", [r["F2_XGB_q05_pct"] for r in ef[:3]])],
+      6.8, 1.7, 5.9, 4.6, [USB, MODEL], labels=True, fmt="0.0", ymin=-4, ymax=0, yfmt="0.0", gap=60,
+      title="Target 2026Q4, by rate scenario")
+note(s, "Own history: short, no run, one number for every scenario. Peers: a cross-section that went through the 2022–23 "
+        "shock, and a tail that deepens as rates rise. 10% coverage for USB, Validation: own history 14.0%, peers 4.7%.", 6.4)
+
+# ================================================================== supply & demand (v8)
+s = slide("Liquidity supply and demand, defined",
+          "90-day survival test for every scenario s; worked example: forward decision 2026Q3, binding scenario +200bp",
+          notes=("Demand: F2's deposit run-off plus the non-deposit outflow rate from USB's latest LCR disclosure, plus "
+                 "margin calls on pledged collateral and swap variation margin in s. Supply: unencumbered holdings after "
+                 "the scenario's price loss and a fire-sale haircut, plus the committed line. C_min = 1% of deposits."))
+box(s, 0.6, 1.7, 6.4, 1.55)
+text(s, "Total Liquidity Demand", 0.85, 1.8, 6.0, 0.4, size=17, bold=True, color=USB)
+text(s, "D(s) = max(0, −Q₀.₀₅(s)) · Dep  +  ρⁿᵈ · Dep  +  margin calls(s)  +  swap VM(s)", 0.85, 2.25, 6.0, 0.4, size=14, bold=True)
+text(s, "F2 deposit run-off · non-deposit outflows (LCR) · pledged collateral · pay-fixed swaps", 0.85, 2.7, 6.0, 0.45, size=12, color=MUTED)
+box(s, 0.6, 3.45, 6.4, 1.55)
+text(s, "Liquidity Supply", 0.85, 3.55, 6.0, 0.4, size=17, bold=True, color=MODEL)
+text(s, "S(s) = Σᵢ (xᵢ − eᵢ)(1 − lossᵢ(s) − haircutᵢ)  +  k", 0.85, 4.0, 6.0, 0.4, size=14, bold=True)
+text(s, "unencumbered holdings after price loss and fire-sale haircut · committed line", 0.85, 4.45, 6.0, 0.45, size=12, color=MUTED)
+box(s, 0.6, 5.2, 6.4, 1.05, fill=NAVY)
+text(s, "Hard:  S(s) − D(s) ≥ 1% of deposits for all s;  LCR ≥ 100%;  margins ≥ 0 on day 1, 7, 30",
+     0.85, 5.2, 6.0, 1.05, size=15, bold=True, color=WHITE, anchor=MSO_ANCHOR.MIDDLE)
+ch = chart(s, XL_CHART_TYPE.COLUMN_STACKED, ["Demand D(s) = 58.7", "Supply S(s) = 112.5"],
+           [("Deposit run-off (F2, 2.94%)", [15.9, None]), ("Non-deposit outflows (7.9%)", [42.8, None]),
+            ("Cash + securities after haircuts", [None, 112.5])],
+           7.3, 1.7, 5.4, 4.6, [USB, PALE, MODEL], yfmt="0", gap=70, title="Forward book 2026Q3, $bn", cat_size=12)
+ch.plots[0].overlap = 100
+note(s, "Margin S − D = 53.8 ≥ C_min = 5.4. On the common yardstick (USB's worst outflow, −4.08%) the margin after C_min is 42.2.", 6.45)
+
 # ================================================================== 9 C1
 ac = D["aoci"]; corr = D["aoci_corr"]
 s = slide("C1: the ledger tracks USB's AOCI where USB did not hedge",
@@ -370,6 +444,29 @@ for i, (w, c, why) in enumerate([("Test A 2015–22", corr["oos"], "USB had almo
     text(s, f"{c:.2f}", 9.65, yy + 0.12, 1.3, 0.7, size=32, bold=True, color=MODEL if i == 0 else MUTED, font=HEAD)
     text(s, f"correlation, {w}", 10.95, yy + 0.2, 1.65, 0.6, size=13)
     text(s, why, 9.65, yy + 0.85, 2.95, 0.35, size=12, color=MUTED, italic=True)
+
+# ================================================================== C1 equations (v8)
+s = slide("C1: state equations of the balance sheet",
+          "One quarter, $bn. Every cash flow lands in reserves; securities change only by trades and price",
+          notes=("State: holdings x (5 buckets), pledged e, borrowing b, line k, swaps h, equity E, AOCI A. D and C are "
+                 "duration and convexity (MBS convexity negative). The identity is asserted to 1e-6 after every quarter "
+                 "and unit-tested; run on USB's own book the ledger reproduces USB's reported AOCI in unhedged years."))
+eqs = [("Securities", MODEL, "xᵢ,t+1 = xᵢ,t + Buyᵢ − Sellᵢ + ΔMVᵢ", "ΔMVᵢ = −(Dᵢ·Δyᵢ − ½·Cᵢ·Δyᵢ²)·xᵢ,t"),
+       ("Cash (reserves)", MODEL, "Ct+1 = Ct + Sales − Purchases + Δb − TC + coupons − funding − fee",
+        "      + swap interest + swap margin − tax + ΔNF + other equity flows"),
+       ("Liabilities", USB, "bt+1 = bt + new borrowing − repayment + execution borrowing",
+        "Deposits, other liabilities: from the Call Report (exogenous)"),
+       ("Equity, AOCI, capital", USBH, "Et+1 = Et + (1 − τ)·Πt + ΔE_other,   Πt = NII + ΣΔMV + swap MV − TC",
+        "Aᵢ,t+1 = Aᵢ,t(1 − sold shareᵢ) + ΔMVᵢ;   CET1 = CET1_USB + Σ after-tax earnings gap")]
+for i, (t, c, e1, e2) in enumerate(eqs):
+    x = 0.6 + (i % 2) * 6.15; y = 1.7 + (i // 2) * 2.0
+    box(s, x, y, 5.95, 1.8)
+    text(s, t, x + 0.3, y + 0.15, 5.4, 0.4, size=17, bold=True, color=c)
+    text(s, e1, x + 0.3, y + 0.65, 5.45, 0.5, size=14, bold=True)
+    text(s, e2, x + 0.3, y + 1.15, 5.45, 0.5, size=13, color=MUTED)
+box(s, 0.6, 5.8, 12.1, 0.65, fill=NAVY)
+text(s, "Identity, checked every quarter:   Σᵢ xᵢ,t+1 − bt+1  =  NFt+1 + Et+1      (A = L + E)", 0.9, 5.8, 11.6, 0.65,
+     size=17, bold=True, color=WHITE, anchor=MSO_ANCHOR.MIDDLE)
 
 # ================================================================== 10 C2
 s = slide("C2: maximise return, plan four quarters, keep three layers hard",
@@ -412,6 +509,37 @@ box(s, 9.2, 1.8, 3.5, 4.45)
 bullets(s, [f"Without nodes most liquidity sat in MBS, which takes ~30 days to become cash: {nd['VAR-XGB'][1]:.1f}bn on day 7.",
             "With nodes the model keeps a committed secured line (~$3.9bn) instead of selling MBS.",
             "Cost: $0.31bn over 30 quarters (multi-period P&L 4.10 → 3.79)."], 9.45, 2.0, 3.1, 4.1, size=15)
+
+# ================================================================== execution (v8)
+fw = D["forward"]; di = D["dedimm"]
+s = slide("Execution: from the optimal book to trades and cash",
+          "Left: the 2026Q3 ticket from USB's actual book, $bn. Right: the intra-quarter funding ladder",
+          notes=("C2 outputs target holdings; the ticket is the difference from the current book, within the 25% "
+                 "turnover limit. Inside the quarter every outflow is assumed to arrive before any inflow; if cash would "
+                 "go negative the treasury follows the ladder. Unresolved shortfalls would need the discount window and "
+                 "are reported, never netted away; there were none."))
+u, m = fw["M0"], fw[MAIN]
+rows = [["Instrument", "USB now", "Target", "Ticket"]]
+for lab, k in [("Reserves", "x_res"), ("2y notes", "x_n2y"), ("5y notes", "x_n5y"), ("Agency MBS", "x_mbs"),
+               ("Secured borrowing", "borrow"), ("5y pay-fixed swaps", "swap_notional")]:
+    d = m[k] - u[k]
+    rows.append([lab, f"{u[k]:.1f}", f"{m[k]:.1f}", "–" if abs(d) < 0.05 else f"{d:+.1f}"])
+table(s, rows, 0.6, 1.7, 5.6, [2.3, 1.1, 1.1, 1.1], row_h=0.5, size=13, bold_cells=((2, 3), (6, 3)))
+for i, (t, d) in enumerate([("Draw committed line", "same day"), ("Sell T-bills", "T+1"),
+                            ("Repo / FHLB within collateral", "same day"), ("Sell 2y, then 5y notes", "T+1"),
+                            ("Sell agency MBS (TBA)", "~1 month")]):
+    y = 1.75 + i * 0.72
+    badge(s, 6.7, y, 0.52, str(i + 1), MODEL if i < 3 else USBH, size=16)
+    text(s, t, 7.4, y, 3.6, 0.52, size=15, bold=True, anchor=MSO_ANCHOR.MIDDLE)
+    text(s, d, 11.0, y, 1.7, 0.52, size=13, color=MUTED, anchor=MSO_ANCHOR.MIDDLE)
+for i, (lab, k) in enumerate(W3):
+    e = di[k][MAIN]
+    x = 0.6 + i * 4.1
+    box(s, x, 5.45, 3.8, 0.9)
+    text(s, f"{lab}: {e['exec_q']} quarters, ${e['raised']:.1f}bn raised, ${e['exec_mn']:.0f}mn cost, 0 unresolved",
+         x + 0.2, 5.45, 3.45, 0.9, size=13, anchor=MSO_ANCHOR.MIDDLE)
+note(s, "Ticket: buy $19.9bn of 2y notes funded from reserves, enter $8.5bn of pay-fixed swaps. Repo-shut stress: gaps "
+        "closed by note and MBS sales, still 0 unresolved.", 6.45)
 
 # ================================================================== 12 cumulative P&L
 s = slide("Cumulative pool P&L: the model loses less when rates jump",
@@ -482,6 +610,22 @@ rows = [["Validation avg, $bn", "USB", "Model"],
 table(s, rows, 9.0, 1.8, 3.7, [2.0, 0.85, 0.85], row_h=0.58, size=12)
 text(s, "* USB's disclosed hedges (M0-H)", 9.0, 5.4, 3.7, 0.3, size=12, color=MUTED, italic=True)
 
+# ================================================================== composition (v8)
+dv = D["metrics"]["dev"]
+s = slide("Model vs USB: more hedged MBS, less idle cash, less borrowing",
+          "Average holdings, Validation 2022Q3–2025Q3, $bn (swaps are notional, not balance-sheet assets)",
+          notes=("USB's swap figure is its disclosed pay-fixed fair-value-hedge notional (10-K/10-Q). The model buys "
+                 "carry in agency MBS and hedges much of its rate risk with swaps, keeps less idle cash, and repays "
+                 "secured borrowing."))
+chart(s, XL_CHART_TYPE.COLUMN_CLUSTERED, ["Agency MBS", "Pay-fixed swaps", "Cash + T-bills", "Secured borrowing"],
+      [("USB", [dv["M0"]["avg_mbs"], dv["M0-H"]["avg_swaps"], dv["M0"]["avg_cash_bills"], dv["M0"]["avg_borrow"]]),
+       ("Model", [dv[MAIN]["avg_mbs"], dv[MAIN]["avg_swaps"], dv[MAIN]["avg_cash_bills"], dv[MAIN]["avg_borrow"]])],
+      0.6, 1.7, 8.2, 4.65, [USB, MODEL], labels=True, fmt="0", ymin=0, yfmt="0", gap=60)
+for i, (big, lab) in enumerate([(f"+{dv[MAIN]['avg_mbs'] - dv['M0']['avg_mbs']:.0f}", "$bn more agency MBS for carry"),
+                                (f"+{dv[MAIN]['avg_swaps'] - dv['M0-H']['avg_swaps']:.0f}", "$bn more pay-fixed swaps to hedge it"),
+                                (f"−{dv['M0']['avg_borrow'] - dv[MAIN]['avg_borrow']:.0f}", "$bn less secured borrowing")]):
+    stat(s, 9.2, 1.75 + i * 1.55, 3.5, big, lab, h=1.4)
+
 # ================================================================== 16 LCR and capital
 s = slide("The model spends liquidity headroom, not capital",
           "Left: average LCR. Right: worst after-tax loss across the six IRRBB shocks, bp of RWA",
@@ -533,6 +677,72 @@ rows = [["Main, cum. P&L $bn", "Test A", "Valid.", "Test B"],
 table(s, rows, 9.1, 1.8, 3.6, [1.35, 0.75, 0.75, 0.75], row_h=0.55, size=12)
 text(s, f"Every bar stays below zero (range {min(vals):.2f} to {max(vals):.2f}).", 9.1, 5.3, 3.6, 0.8, size=15, bold=True, color=NAVY)
 
+# ================================================================== dedication vs immunization (v8)
+s = slide("Bond dedication protects timing; immunization protects value",
+          "Same LP, same data; DED pays the stressed outflow from cash and bills, IMM sets net duration to zero",
+          notes=("Dedication buys timing safety cheaply: about the same P&L and two to three times the survival margin; "
+                 "we adopt its time structure as the payment-node layer. Immunization wins when rates rise and gives up "
+                 "carry otherwise; immunizing only the securities book leaves the bank exposed through deposit duration."))
+chart(s, XL_CHART_TYPE.COLUMN_CLUSTERED, WL,
+      [("Main model", [di[k][MAIN]["vol"] for _, k in W3]), ("Dedication", [di[k]["DED"]["vol"] for _, k in W3]),
+       ("Immunization", [di[k]["IMM"]["vol"] for _, k in W3])],
+      0.6, 1.7, 4.0, 4.3, [MODEL, PALE, USBH], labels=True, fmt="0.00", ymin=0, yfmt="0.0", gap=50,
+      title="P&L volatility, $bn", cat_size=10)
+chart(s, XL_CHART_TYPE.COLUMN_CLUSTERED, WL,
+      [("Main model", [di[k][MAIN]["surv"] for _, k in W3]), ("Dedication", [di[k]["DED"]["surv"] for _, k in W3]),
+       ("Immunization", [di[k]["IMM"]["surv"] for _, k in W3])],
+      4.75, 1.7, 4.0, 4.3, [MODEL, PALE, USBH], labels=True, fmt="0", ymin=0, yfmt="0", gap=50,
+      title="Min survival margin, $bn", cat_size=10)
+rows = [["Cum. P&L, $bn", "Main", "DED", "IMM"]] + [
+    [lab.split()[0] + " " + lab.split()[1], f"{di[k][MAIN]['pnl']:.2f}", f"{di[k]['DED']['pnl']:.2f}", f"{di[k]['IMM']['pnl']:.2f}"]
+    for lab, k in W3]
+table(s, rows, 8.95, 1.75, 3.75, [1.35, 0.8, 0.8, 0.8], row_h=0.5, size=12)
+bullets(s, ["DED: same return, 2–3× the survival margin → adopted as payment nodes.",
+            "IMM: near-zero risk; −$4.7bn carry when rates fell.",
+            "Assets-only immunization ignores deposit duration."], 8.95, 3.95, 3.75, 2.3, size=13)
+note(s, "Worst IRRBB capital hit: main 213bp, IMM 11bp (Test A). Dedication needs $12–33bn more borrowing to keep MBS carry.", 6.4)
+
+# ================================================================== ML decision value (v8)
+s = slide("Machine learning buys insurance, not return",
+          "Same C1/C2, only the forecasts swapped (src/ml_value.py). Survival constraint binds only when collateral is scarce",
+          notes=("Base setting: the LCR binds and the 90-day survival constraint never does, so the three F2 models give "
+                 "identical decisions (removing the LCR does not change that). Scarce setting: lendable loans 10%, survival "
+                 "floor 5% of deposits. There USB's own history under-reserves and fails the common stress; the peer "
+                 "XGB tail passes; the linear tail is more conservative and costs $0.9bn of P&L. F1 centres change "
+                 "allocations by $3–30bn but outcomes by less than $0.6bn."))
+k3 = [("USB own history", "VAR-U1"), ("Peer XGB (main)", "VAR-XGB"), ("Peer linear QR", "VAR-LIN")]
+chart(s, XL_CHART_TYPE.COLUMN_CLUSTERED, [a for a, _ in k3],
+      [("Min survival margin", [mv[f"scarce|dev|{b}"]["surv"] for _, b in k3])],
+      0.6, 1.7, 5.4, 4.6, [MODEL], labels=True, fmt="0.0", yfmt="0", gap=70,
+      title="F2 tail choice · scarce collateral · Validation · $bn")
+ser = s.shapes[-1].chart.plots[0].series[0]
+pt = ser.points[0]; pt.format.fill.solid(); pt.format.fill.fore_color.rgb = RED
+dpt = ser._element.get_or_add_dPt_for_point(0)
+inv = etree.Element(qn("c:invertIfNegative")); inv.set("val", "0"); dpt.find(qn("c:idx")).addnext(inv)
+rows = [["Allocation moved vs main, $bn", "Test A", "Valid.", "Test B"]]
+for lab, k in [("F1 → forward curve", "FWD-XGB"), ("F1 → no change", "RW-XGB"), ("F1 → XGBoost", "XGB-XGB"),
+               ("F2 → linear QR", "VAR-LIN"), ("F2 → own history", "VAR-U1")]:
+    rows.append([lab] + [f"{D['mla'][f'base|{w}|{k}']:.1f}" for w in ["oos", "dev", "holdout"]])
+table(s, rows, 6.4, 1.75, 6.3, [2.9, 1.1, 1.1, 1.2], row_h=0.48, size=12)
+bullets(s, ["F1 moves the book but not the outcome: every centre within $0.6bn of cum. P&L.",
+            "F2 matters only when its constraint binds; then own history fails the stress (−$4.7bn)."],
+        6.4, 4.85, 6.3, 1.4, size=14)
+
+# ================================================================== energy case (v8)
+eq = {(r["outcome_qtr"], r["strategy"]): r for r in D["energy_q"]}
+s = slide("Case study: the 2026 energy shock hit a frozen model",
+          "Brent $63 → $117 → $124, CPI 2.4% → 4.2%, 2y yield +130bp. Models frozen at the end of 2025Q4",
+          notes=("No refitting. The model's MBS carry was hedged (swaps $23bn → $51bn), so its 2026Q3 market-value loss was "
+                 "$1.1bn against $2.75bn for USB's book. F2 raises USB's deposit stress as rates rise. The forward test "
+                 "outcome is pending; the price-only mark to 9 Dec 2026 excludes carry and is not the pre-registered score."))
+s.shapes.add_picture(str(HERE.parent / "results" / "fig_energy_case.png"), Inches(0.6), Inches(1.55), width=Inches(12.1))
+tot = {nm: sum(eq[(q_, nm)]["pnl_bn"] for q_ in ["2026Q1", "2026Q2", "2026Q3"]) for nm in ["Model", "USB actual", "USB + its swaps"]}
+for i, (big, lab, c) in enumerate([
+        (f"{tot['Model']:+.2f}", f"$bn model, 3 quarters (USB {tot['USB actual']:+.2f}, with swaps {tot['USB + its swaps']:+.2f})", MODEL),
+        (f"{D['energy_f2'][1]['F2_XGB_q05_pct']:.1f}%", f"F2 5% deposit quantile under the 2026 move (own history stuck at {D['energy_f2'][1]['USB_own_history_q05_pct']:.2f}%)", USB),
+        (f"{D['energy_fwd'][0]['total_mv_bn']:+.2f}", f"$bn price-only mark of the forward book to 9 Dec (USB {D['energy_fwd'][1]['total_mv_bn']:+.2f}); not the official score", USBH)]):
+    stat(s, 0.6 + i * 4.1, 5.4, 3.8, big, lab, color=c, h=1.45)
+
 # ================================================================== 18 multi-period plan
 pl = D["plan"]
 s = slide("The multi-period plan gives a forward view, not extra return",
@@ -574,7 +784,8 @@ for i, (t, c, items) in enumerate([
                               "Robust to LCR buffers, forecasts, MBS assumptions and execution stress"]),
         ("Not supported", RED, ["A return advantage: positive but never significant",
                                 "Lower risk than USB after 2022, once USB's hedges are counted",
-                                "Forecasting skill: F1 does not beat the forward curve"]),
+                                "Forecasting skill: F1 does not beat the forward curve",
+                                "A return gain from ML: its value is a better tail when collateral is scarce"]),
         ("Caveats", MUTED, ["Every historical period had been seen before the final design; only the forward test is clean",
                             "Payment-node profile (20/40/70/100%) and days-to-cash are assumptions",
                             "No deposit-duration model; quarterly data only"])]):
