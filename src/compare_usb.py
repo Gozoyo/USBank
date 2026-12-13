@@ -25,7 +25,8 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parents[1]
 RAW, RES = ROOT / "data" / "raw", ROOT / "results"
 MAIN = "VAR-XGB"
-WINDOWS = {"oos 2015Q1-2022Q2": "oos", "dev 2022Q3-2025Q3": "dev", "holdout 2025Q4-2026Q2": "holdout"}
+from periods import BACKTEST, PERIODS as TIMELINE  # noqa: E402
+WINDOWS = {f"{k} {TIMELINE[k].start}-{TIMELINE[k].end}": k for k in BACKTEST}   # src/periods.py
 
 
 def actual_aoci() -> pd.Series:

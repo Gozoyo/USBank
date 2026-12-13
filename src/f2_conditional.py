@@ -37,6 +37,7 @@ import xgboost as xgb
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from f2_experiment import (BIG, PANEL, RES, TAUS, USB, X_CORE, Clipper, fit_qr, load,  # noqa: E402
                            pinball, predict_qr, qkey)
+from periods import F2_EVAL, F2_FREEZE_TARGET, F2_HOLD, f2_train_cutoff  # noqa: E402
 
 warnings.filterwarnings("ignore")
 RAW = Path(__file__).resolve().parents[1] / "data" / "raw"
@@ -44,9 +45,7 @@ RATE = ["d3m_next", "d10_next", "unins_x_d3m", "nib_x_d3m"]
 X_COND = X_CORE + RATE
 GRID_3M = np.round(np.arange(-3.0, 3.01, 0.25), 2)
 GRID_10 = np.round(np.arange(-2.0, 2.01, 0.25), 2)
-DEV = ("2015Q1", "2025Q4")
-HOLDOUT = ("2026Q1", "2026Q3")
-FREEZE = "2025Q3"        # last target a model frozen at the end of 2025Q4 can have seen (lag)
+DEV, HOLDOUT, FREEZE = F2_EVAL, F2_HOLD, F2_FREEZE_TARGET   # src/periods.py
 XGB_P = dict(objective="reg:quantileerror", quantile_alpha=np.array(TAUS), n_estimators=300,
              learning_rate=0.05, max_depth=3, subsample=0.8, colsample_bytree=0.8,
              min_child_weight=20, tree_method="hist", random_state=0)
@@ -124,7 +123,8 @@ def run(mode: str) -> None:
     grid_rows, eval_rows, fitted, fit_key = [], [], None, None
     for tq in targets:
         # Train on targets observable at the decision date (end of tq-1) after publication lag.
-        cutoff = qkey(FREEZE) if mode == "holdout" else int(tq[:4]) * 4 - 2
+        # Dev: refit at the first decision of each year (end of Q4 of the previous year).
+        cutoff = qkey(f2_train_cutoff(tq, mode))
         if fitted is None or (mode == "dev" and fit_key != tq[:4]):
             fitted, fit_key = fit(f[f["tk"] <= cutoff]), tq[:4]
             print(f"  {tq[:4]}: fitted on {fitted['n']} large-peer rows, targets <= key {cutoff}", flush=True)

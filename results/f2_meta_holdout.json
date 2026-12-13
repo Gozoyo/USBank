@@ -16,7 +16,7 @@
     "ff_cum4",
     "vix"
   ],
-  "freeze": "2025Q4",
+  "freeze": "2025Q3",
   "xgb": {
     "objective": "reg:quantileerror",
     "quantile_alpha": [

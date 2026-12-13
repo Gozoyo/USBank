@@ -39,7 +39,19 @@ Code changes:
 - `src/backtest.py`: the new strategies and logs.
 - `src/v6_experiments.py`: tables.
 
-There are 20 unit tests.
+There are 20 unit tests, plus 10 timeline and leakage tests (`tests/test_timeline.py`).
+
+**Period names (2026-12-13).** All periods are decision quarters, defined once in
+`src/periods.py` and explained in [timeline_en.md](timeline_en.md):
+
+| Label used here | Code key | Decision quarters |
+|---|---|---|
+| Test A (back-test) | `oos` | 2015Q1–2022Q2 |
+| Validation | `dev` | 2022Q3–2025Q3 |
+| Test B (holdout) | `holdout` | 2025Q4–2026Q2 |
+| Forward test | `forward` | 2026Q3 |
+
+Tables below write the windows as years (2015–22, 2022–25, 2025–26) in the same order.
 
 ---
 
@@ -127,9 +139,9 @@ bank-quarters, 2010–2025):
 
 | Statistic | Value |
 |---|---|
-| Breach rate | 3.7% |
-| Average overshoot when breached | 5.9 pp of deposits |
-| Median overshoot | 2.4 pp |
+| Breach rate | 3.6% |
+| Average overshoot when breached | 6.0 pp of deposits |
+| Median overshoot | 2.5 pp |
 
 Source: `results/v6_tail_beyond_q05.csv`. That is why layer ① adds C_min (1% of deposits), and
 why layer ② holds HQLA against the regulatory 30-day run-off, 18.5% of deposits on average.
@@ -164,6 +176,9 @@ interact in one direction only: if the liquidity buffer fails and bonds must be 
 loss, that loss hits capital. Layer ① keeps this from happening.
 
 ## 3. Time structure
+
+The calendar (evaluation periods, information set at each decision, missing data) is in
+[timeline_en.md](timeline_en.md). This section covers the time structure inside a decision.
 
 ### 3.1 Three time dimensions
 

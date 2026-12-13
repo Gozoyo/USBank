@@ -31,7 +31,7 @@ pip install -r requirements.txt
 python src/collect_data.py          # FDIC BankFind (318 banks, 2005Q1-2026Q3) + FRED
 python src/build_panel.py           # data/processed/panel.csv
 python src/f2_experiment.py dev     # rolling backtest, target quarters 2015Q1-2025Q4 (~4 min)
-python src/f2_experiment.py holdout # frozen at 2025Q4, 2026Q1-Q3; run once
+python src/f2_experiment.py holdout # frozen at the end of 2025Q4 (targets <= 2025Q3), targets 2026Q1-Q3
 python src/f2_analysis.py           # significance tests, figures
 python src/f2_core_table.py         # core-equation coefficient table
 python src/f1_rates.py dev          # F1 rolling backtest (~1 min)
@@ -59,11 +59,25 @@ python src/backtest.py dev max_trade=0.1  #     dev/oos max_trade=0.1 for the se
 python src/v6_experiments.py        # v6: multi-period C2, risk measures, dedication/immunization
 python src/backtest.py dev lcr_min=1.1    # LCR management buffer (also 1.2, and oos/holdout): docs/data_audit_en.md
 python tests/test_alm.py
+python tests/test_timeline.py      # periods and information cutoffs (no look-ahead)
+python src/timeline_figure.py      # results/fig_timeline.png
 python deck/deck_data.py && python deck/build_deck.py   # slide deck deck/USB_ALM_deck.pptx (native charts)
 ```
 
 The data audit (coverage, identities, look-ahead; 12 findings and their outcomes) is in
 `docs/data_audit_en.md`.
+
+**Timeline.** One clock for the whole project: the system decides at the end of each quarter.
+Evaluation periods, in decision quarters (`src/periods.py`, [docs/timeline_en.md](docs/timeline_en.md)):
+
+| Period | Code key | Decision quarters | Role |
+|---|---|---|---|
+| Test A (back-test) | `oos` | 2015Q1–2022Q2 | test (pre-registered in v4; post-hoc since v5) |
+| Validation | `dev` | 2022Q3–2025Q3 | design choices of v5–v7 |
+| Test B (holdout) | `holdout` | 2025Q4–2026Q2 | models frozen at the end of 2025Q4 |
+| Forward test | `forward` | 2026Q3 | outcome pending; the only clean test |
+
+`python tests/test_timeline.py` checks the information cutoffs (no look-ahead).
 
 Sensitivity runs tagged with `key=value` overrides are written to `results/runs/`.
 

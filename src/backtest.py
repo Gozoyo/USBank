@@ -39,6 +39,7 @@ import pandas as pd
 from scipy.interpolate import RegularGridInterpolator
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from periods import PERIODS as TIMELINE  # noqa: E402
 from alm import (BUCKETS, cash_by_node, IRRBB_NAMES, PARAMS, hqla_split, lcr_levels, check_identity, irrbb_scenarios,  # noqa: E402
                  cet1_shock_loss, execute_liquidity, ledger_step, lcr, price_loss, solve, survival_value, swap_value)
 from alm_mp import solve_mp  # noqa: E402
@@ -48,9 +49,8 @@ ROOT = Path(__file__).resolve().parents[1]
 RAW, RES = ROOT / "data" / "raw", ROOT / "results"
 USB = 6548
 TAU_M = np.array([3, 24, 60, 84])           # bucket maturities in months (bill, 2y, 5y, MBS)
-PERIODS = {"dev": ("2022Q3", "2025Q3"), "holdout": ("2025Q4", "2026Q2"),
-           "oos": ("2015Q1", "2022Q2"),   # strict OOS of the decision layer (pre-registered, v4)
-           "forward": ("2026Q3", "2026Q3")}  # decision recorded before its outcome exists (v5)
+# Decision periods: Test A (oos), Validation (dev), Test B (holdout), Forward test (src/periods.py).
+PERIODS = {k: (p.start, p.end) for k, p in TIMELINE.items()}
 STRATS = {  # name: (F1 centre model, F1 error model, F2 model, rate-linked deposit stress)
     "VAR-XGB": ("VAR", "VAR", "XGB", True),      # MAIN (dev selection: F1 VAR > XGB; F2 XGB > LIN)
     "XGB-XGB": ("XGB", "XGB", "XGB", True), "VAR-LIN": ("VAR", "VAR", "LIN", True),

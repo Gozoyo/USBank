@@ -219,7 +219,7 @@ B = D["boot"]
 q = D["qtrs"]
 volcut = round(100 * (1 - mo[MAIN]["pnl_vol"] / mo["M0"]["pnl_vol"]))
 dur_gap = mo["M0"]["avg_duration_net_of_swaps"] - mo[MAIN]["avg_duration_net_of_swaps"]
-W3 = [("2015–22", "oos"), ("2022–25", "dev"), ("2025–26", "holdout")]
+W3 = [("Test A 2015–22", "oos"), ("Validation 2022–25", "dev"), ("Test B 2025–26", "holdout")]
 WL = [w[0] for w in W3]
 qp = D["qpnl"]
 worst = {k: (q[min(range(len(v)), key=lambda i: v[i])], min(v)) for k, v in qp.items()}
@@ -242,14 +242,14 @@ s = slide("Same bank, less risk: the result in one slide",
           "Model vs USB's actual book, run through the same ledger, prices and deposit flows, 46 quarters",
           notes=("Lead with the risk result; it is the robust one. Return is higher in every window but never "
                  "significant. Be explicit that after 2022 USB's own hedging closes the risk gap."))
-stat(s, 0.6, 1.8, 2.85, f"−{volcut}%", "quarterly P&L volatility vs USB, 2015–22 (significant at 95%)")
-stat(s, 3.65, 1.8, 2.85, f"+{B['oos']['M0']['cum_diff']:.1f}", "$bn cumulative P&L vs USB, 2015–22 (not significant)", USB)
+stat(s, 0.6, 1.8, 2.85, f"−{volcut}%", "quarterly P&L volatility vs USB, Test A 2015–22 (significant at 95%)")
+stat(s, 3.65, 1.8, 2.85, f"+{B['oos']['M0']['cum_diff']:.1f}", "$bn cumulative P&L vs USB, Test A 2015–22 (not significant)", USB)
 stat(s, 6.7, 1.8, 2.85, "0", "breaches of the model's own cash-flow, LCR or capital limits")
-stat(s, 9.75, 1.8, 2.95, "≈ 0", "risk gap vs USB with its own hedges, 2022–25", USBH)
+stat(s, 9.75, 1.8, 2.95, "≈ 0", "risk gap vs USB with its own hedges, Validation 2022–25", USBH)
 box(s, 0.6, 4.2, 12.1, 1.75)
 bullets(s, [
     "The edge is risk positioning, not forecasting: no rate model beats the forward curve.",
-    f"The model runs a shorter net duration than USB, {dur_gap:.1f} years less in 2015–22, partly through pay-fixed swaps on its MBS.",
+    f"The model runs a shorter net duration than USB, {dur_gap:.1f} years less in Test A 2015–22, partly through pay-fixed swaps on its MBS.",
     "After 2022 USB hedged as well, and the two books carry the same risk; the model had hedged earlier.",
 ], 0.9, 4.4, 11.5, 1.8, size=16)
 
@@ -294,31 +294,14 @@ for i, (t, r, m, c, k, col) in enumerate(lay):
 note(s, "F2's 5% quantile of deposit growth measures liquidity demand. It is not a VaR (95% quantile of loss), which "
         "capital defends. Equity is a source of funds, not cash.", 6.45)
 
-# ================================================================== 5 data sources
-s = slide("Data: public, quarterly, and checked", "Coverage of each source; the backtest runs 2015Q1–2026Q2",
-          notes=("Everything is public and re-downloadable with collect_data.py. The only hand-extracted source is USB's "
-                 "LCR disclosure tables; they were checked against their own accounting identities."))
-y0, y1, X0, XW = 1985, 2027, 5.0, 7.5
-xo = lambda yy: X0 + (max(yy, y0) - y0) / (y1 - y0) * XW  # noqa: E731
-srcs = [("Treasury curve 1m–30y (FRED, daily)", 1962, "F1, C2 yields", False),
-        ("Fed funds, IORB, CPI, VIX, oil (FRED)", 1990, "F1/F2 features, funding costs", False),
-        ("30y mortgage rate (FRED, weekly)", 1971, "MBS yield", False),
-        ("Call Reports, 318 banks ≥ $10bn (FDIC)", 2005, "F2 peer panel: 20,636 bank-quarters", True),
-        ("USB bank: collateral, RWA, CET1, MBS split (FDIC)", 2005, "C1/C2 inputs, 87 of 87 quarters", True),
-        ("USB LCR disclosures (PDF tables)", 2022, "Layers ① and ②: 16 of 17 quarters", True)]
-win = box(s, xo(2015), 1.75, xo(2026.5) - xo(2015), 4.2, fill=rgb("F6EBD9"), shape=MSO_SHAPE.RECTANGLE)
-for i, (nm, st, use, own) in enumerate(srcs):
-    yy = 1.9 + i * 0.68
-    text(s, nm, 0.6, yy, 4.3, 0.3, size=14, bold=True)
-    text(s, use, 0.6, yy + 0.3, 4.3, 0.3, size=12, color=MUTED)
-    box(s, xo(st), yy + 0.08, xo(2026.9) - xo(st), 0.38, fill=MODEL if own else PALE)
-    text(s, f"{st}→" if st < y0 else f"{st}", xo(st) + 0.1, yy + 0.08, 1.2, 0.38, size=12,
-         color=WHITE if own else INK, anchor=MSO_ANCHOR.MIDDLE)
-text(s, "backtest 2015–26", xo(2015), 6.0, 2.4, 0.3, size=12, bold=True, color=USBH)
-for yy in (1990, 2000, 2010):
-    text(s, str(yy), xo(yy) - 0.3, 6.0, 0.6, 0.3, size=12, color=MUTED, align=PP_ALIGN.CENTER)
-note(s, "Dollar amounts in $bn. Stocks at quarter-end, conditions as quarter averages, flows as differences; "
-        "publication lags applied before use.", 6.45)
+# ================================================================== 5 timeline
+s = slide("One clock, four evaluation periods",
+          "Known at the end of t: market data to t, CPI and jobs to month 2, USB's book at t, peers and LCR to t−1",
+          notes=("Every period is out-of-sample for its own forecasts: models are refitted with only the information "
+                 "available at each decision. The periods differ in how much they shaped design choices; only the "
+                 "forward test is clean. Data before 2015 train the models and are never scored. F2 trains on deposit-growth "
+                 "targets up to t−1. Full rules: docs/timeline_en.md."))
+s.shapes.add_picture(str(HERE.parent / "results" / "fig_timeline.png"), Inches(0.85), Inches(1.5), width=Inches(11.6))
 
 # ================================================================== 6 data audit
 s = slide("Data audit: 12 findings, none changes the conclusions",
@@ -331,10 +314,10 @@ stat(s, 0.6, 3.3, 2.6, "2", "tested: LCR level bias, pre-2022 LCR rates", USB, h
 stat(s, 0.6, 4.85, 2.6, "7", "handled in code or disclosed", MUTED, h=1.45)
 rows = [["Finding", "Size", "Outcome"],
         ["2023Q3 LCR disclosure missing; interpolation used 2024Q1 data", "2 decisions", "Fixed: carried forward; P&L unchanged"],
-        ["LCR lacked the 40% Level 2 cap; Ginnie Mae MBS not Level 1", "all quarters", "Fixed: 2015–22 P&L 3.96 → 3.79"],
+        ["LCR lacked the 40% Level 2 cap; Ginnie Mae MBS not Level 1", "all quarters", "Fixed: Test A 2015–22 P&L 3.96 → 3.79"],
         ["USB's hedges are not in the Call Report", "benchmark", "Fixed: M0-H from 10-K / 10-Q"],
         ["Our LCR of USB's book is 0.13 above its disclosure (2022–25)", "level bias", "Tested: LCR ≥ 110% or 120% costs ≤ $0.09bn"],
-        ["No LCR disclosure before 2022Q3", "2015–22", "Tested: rates × 0.8 / × 1.2, risk result unchanged"],
+        ["No LCR disclosure before 2022Q3", "Test A", "Tested: rates × 0.8 / × 1.2, risk result unchanged"],
         ["Revised vintages; 1.5% non-agency MBS; Treasury split assumed", "small", "Disclosed"]]
 table(s, rows, 3.5, 1.75, 9.2, [4.6, 1.4, 3.2], row_h=0.65, size=13)
 note(s, "No realised outcome enters a C2 decision: realised rates, funding and equity are used only by the ledger after the LP is solved.", 6.45)
@@ -345,8 +328,8 @@ s = slide("F1: no rate model beats the forward curve", "Average RMSE across matu
                  "significantly worse for XGBoost. The honest use of F1 is as a scenario generator."))
 labs = ["Forward curve", "No change", "VAR (ours)", "XGBoost"]
 chart(s, XL_CHART_TYPE.COLUMN_CLUSTERED, labs,
-      [("Development 2010–25", [D["f1"]["dev"][m] for m in ["FWD", "RW", "VAR", "XGB"]]),
-       ("Holdout 2026", [D["f1"]["holdout"][m] for m in ["FWD", "RW", "VAR", "XGB"]])],
+      [("Evaluation 2010–25 (model selection)", [D["f1"]["dev"][m] for m in ["FWD", "RW", "VAR", "XGB"]]),
+       ("Test B 2026", [D["f1"]["holdout"][m] for m in ["FWD", "RW", "VAR", "XGB"]])],
       0.6, 1.7, 7.6, 4.65, [MODEL, USB], labels=True, ymin=0, ymax=60, yfmt="0")
 box(s, 8.6, 1.8, 4.1, 4.45)
 text(s, "How F1 is used", 8.9, 2.0, 3.5, 0.4, size=18, bold=True, color=NAVY)
@@ -379,9 +362,9 @@ s = slide("C1: the ledger tracks USB's AOCI where USB did not hedge",
                  "ledger does not model: hedge accounting, the AFS-to-HTM transfer and the Union Bank acquisition."))
 chart(s, XL_CHART_TYPE.LINE, year_labels(ac["qtr"]), [("USB reported", ac["actual"]), ("Our ledger", ac["model"])],
       0.6, 1.7, 8.4, 4.65, [USB, MODEL], yfmt="0", skip=4)
-for i, (w, c, why) in enumerate([("2015–22", corr["oos"], "USB had almost no hedges"),
-                                ("2022–25", corr["dev"], "hedges, AFS → HTM, Union Bank"),
-                                ("2025–26", corr["holdout"], "three quarters only")]):
+for i, (w, c, why) in enumerate([("Test A 2015–22", corr["oos"], "USB had almost no hedges"),
+                                ("Validation 2022–25", corr["dev"], "hedges, AFS → HTM, Union Bank"),
+                                ("Test B 2025–26", corr["holdout"], "three quarters only")]):
     yy = 1.8 + i * 1.5
     box(s, 9.4, yy, 3.3, 1.3)
     text(s, f"{c:.2f}", 9.65, yy + 0.12, 1.3, 0.7, size=32, bold=True, color=MODEL if i == 0 else MUTED, font=HEAD)
@@ -417,7 +400,7 @@ note(s, "Every stage faces all scenarios and all three layers. Breaches are neve
 # ================================================================== 11 payment nodes
 nd = D["nodes_oos"]
 s = slide("Payment nodes close a timing gap that the 90-day test hid",
-          "Worst cash margin by day n, 2015–22, $bn: cash obtainable minus stressed outflow due (common yardstick)",
+          "Worst cash margin by day n, Test A 2015–22, $bn: cash obtainable minus stressed outflow due (common yardstick)",
           notes=("The yardstick applies USB's worst realised quarter (−4.1%) to every strategy, so it is harsher than the "
                  "model's own F2 quantile in some quarters; that is why the main strategy shows −0.4 on day 7 without "
                  "breaching its own constraint. Outflow due by day 1/7/30/90: 20/40/70/100%. Reserves and the line count "
@@ -450,7 +433,7 @@ for i, (w, k) in enumerate(W3):
 
 # ================================================================== 13 risk
 s = slide("Risk is the robust difference, until USB hedges too", "Quarterly P&L volatility (standard deviation), $bn",
-          notes=("2015–22: the reduction is significant against both benchmarks. 2022–25: significant against the unhedged "
+          notes=("Test A 2015–22: the reduction is significant against both benchmarks. Validation 2022–25: significant against the unhedged "
                  "benchmark only, and it disappears against USB with its hedges."))
 chart(s, XL_CHART_TYPE.COLUMN_CLUSTERED, WL,
       [("USB actual (M0)", [M[k]["M0"]["pnl_vol"] for _, k in W3]),
@@ -460,11 +443,11 @@ chart(s, XL_CHART_TYPE.COLUMN_CLUSTERED, WL,
 fmt = lambda b, k: f"{b[k + '_diff']:+.2f} [{b[k + '_lo90']:.2f}, {b[k + '_hi90']:.2f}]"  # noqa: E731
 sig = lambda b, k: b[k + "_hi90"] < 0 or b[k + "_lo90"] > 0  # noqa: E731
 spec = [("USB: volatility", "M0", "vol"), ("USB hedged: volatility", "M0-H", "vol"), ("USB: cum. P&L", "M0", "cum")]
-rows = [["Model minus …", "2015–22", "2022–25"]] + [[lab, fmt(B["oos"][v], k), fmt(B["dev"][v], k)] for lab, v, k in spec]
+rows = [["Model minus …", "Test A", "Validation"]] + [[lab, fmt(B["oos"][v], k), fmt(B["dev"][v], k)] for lab, v, k in spec]
 bold = {(i + 1, j + 1) for i, (_, v, k) in enumerate(spec) for j, w in enumerate(["oos", "dev"]) if sig(B[w][v], k)}
 table(s, rows, 8.2, 1.8, 4.5, [1.6, 1.45, 1.45], row_h=0.62, size=12, bold_cells=bold)
 text(s, "Block bootstrap, 90% intervals. Bold teal: interval excludes zero.", 8.2, 4.4, 4.5, 0.5, size=12, color=MUTED, italic=True)
-text(s, f"2022–25: with its swaps, USB's net duration is {md['M0-H']['avg_duration_net_of_swaps']:.2f} years vs the model's "
+text(s, f"Validation 2022–25: with its swaps, USB's net duration is {md['M0-H']['avg_duration_net_of_swaps']:.2f} years vs the model's "
         f"{md[MAIN]['avg_duration_net_of_swaps']:.2f}: the same risk.", 8.2, 5.0, 4.5, 1.1, size=15, bold=True, color=NAVY)
 
 # ================================================================== 14 rate regime
@@ -474,10 +457,10 @@ s = slide("Where the difference comes from: rising-rate quarters",
                  "advantages would remain. That is why risk, not return, is the main claim."))
 dif = lambda w: [round(M[w][MAIN][f"pnl_{k}_rates"] - M[w]["M0"][f"pnl_{k}_rates"], 2) for k in ("rising", "flat", "falling")]  # noqa: E731
 chart(s, XL_CHART_TYPE.COLUMN_CLUSTERED, ["Rising (> +25bp)", "Flat", "Falling (< −25bp)"],
-      [("2015–22", dif("oos")), ("2022–25", dif("dev"))], 0.6, 1.7, 7.6, 4.65, [MODEL, USB], labels=True,
+      [("Test A 2015–22", dif("oos")), ("Validation 2022–25", dif("dev"))], 0.6, 1.7, 7.6, 4.65, [MODEL, USB], labels=True,
       fmt="+0.0;−0.0", yfmt="0", gap=50)
 box(s, 8.6, 1.8, 4.1, 4.45)
-bullets(s, [f"Quarters in 2015–22: {mo['M0']['n_rising']:.0f} rising, {mo['M0']['n_flat']:.0f} flat, {mo['M0']['n_falling']:.0f} falling.",
+bullets(s, [f"Quarters in Test A 2015–22: {mo['M0']['n_rising']:.0f} rising, {mo['M0']['n_flat']:.0f} flat, {mo['M0']['n_falling']:.0f} falling.",
             "A shorter net duration gains when rates rise and gives some back when they fall.",
             "Rates rose on net over the sample, which favours a shorter book.",
             "The model does not out-forecast rates (slide 7)."], 8.9, 2.0, 3.6, 4.1, size=15)
@@ -490,12 +473,12 @@ s = slide("Hedged carry: more MBS, shorter net duration", "Pool duration net of 
 chart(s, XL_CHART_TYPE.LINE, year_labels(q),
       [("Model", D["netdur"][MAIN]), ("USB with its hedges (M0-H)", D["netdur"]["M0-H"]), ("USB actual (M0)", D["netdur"]["M0"])],
       0.6, 1.7, 8.1, 4.65, [MODEL, USBH, USB], yfmt="0.0", ymin=0, skip=4)
-rows = [["$bn, average", "USB", "Model"],
-        ["Agency MBS, 2022–25", f"{md['M0']['avg_mbs']:.1f}", f"{md[MAIN]['avg_mbs']:.1f}"],
-        ["Pay-fixed swaps, 2022–25", f"{md['M0-H']['avg_swaps']:.1f}*", f"{md[MAIN]['avg_swaps']:.1f}"],
-        ["Cash + T-bills, 2022–25", f"{md['M0']['avg_cash_bills']:.1f}", f"{md[MAIN]['avg_cash_bills']:.1f}"],
-        ["Secured borrowing, 2022–25", f"{md['M0']['avg_borrow']:.1f}", f"{md[MAIN]['avg_borrow']:.1f}"],
-        ["Net duration, 2015–22 (years)", f"{mo['M0']['avg_duration_net_of_swaps']:.2f}", f"{mo[MAIN]['avg_duration_net_of_swaps']:.2f}"]]
+rows = [["Validation avg, $bn", "USB", "Model"],
+        ["Agency MBS", f"{md['M0']['avg_mbs']:.1f}", f"{md[MAIN]['avg_mbs']:.1f}"],
+        ["Pay-fixed swaps", f"{md['M0-H']['avg_swaps']:.1f}*", f"{md[MAIN]['avg_swaps']:.1f}"],
+        ["Cash + T-bills", f"{md['M0']['avg_cash_bills']:.1f}", f"{md[MAIN]['avg_cash_bills']:.1f}"],
+        ["Secured borrowing", f"{md['M0']['avg_borrow']:.1f}", f"{md[MAIN]['avg_borrow']:.1f}"],
+        ["Net duration, Test A (yrs)", f"{mo['M0']['avg_duration_net_of_swaps']:.2f}", f"{mo[MAIN]['avg_duration_net_of_swaps']:.2f}"]]
 table(s, rows, 9.0, 1.8, 3.7, [2.0, 0.85, 0.85], row_h=0.58, size=12)
 text(s, "* USB's disclosed hedges (M0-H)", 9.0, 5.4, 3.7, 0.3, size=12, color=MUTED, italic=True)
 
@@ -513,7 +496,7 @@ chart(s, XL_CHART_TYPE.COLUMN_CLUSTERED, WL,
        ("Model", [M[k][MAIN]["max_cet1_hit_bp"] for _, k in W3])],
       6.8, 1.7, 5.9, 4.6, [USB, USBH, MODEL], labels=True, fmt="0", ymin=0, yfmt="0", gap=50, title="Worst IRRBB loss, bp of RWA")
 note(s, f"After 2022 the model runs its LCR close to 100% (headroom earns nothing) but stays feasible at 110% or 120% for "
-        f"≤ $0.09bn. Lowest post-stress CET1, 2015–22: model {mo[MAIN]['min_cet1_post_shock']:.1f}%, USB "
+        f"≤ $0.09bn. Lowest post-stress CET1, Test A 2015–22: model {mo[MAIN]['min_cet1_post_shock']:.1f}%, USB "
         f"{mo['M0']['min_cet1_post_shock']:.1f}% (floor 4.5%).", 6.4)
 
 # ================================================================== 17 robustness
@@ -530,8 +513,8 @@ REN = {"forced-sale discount = full fire-sale haircut": "Full fire-sale discount
        "MBS spread shock 0": "No MBS spread shock", "MBS spread shock 100bp": "MBS spread shock 100bp",
        "trading cost x3": "Trading cost ×3", "no swaps": "No swaps"}
 rob = sorted(rob, key=lambda r: r["vol_vs_M0"])
-s = slide("Robustness: the 2015–22 risk result survives every check",
-          "Volatility difference vs USB, 2015–22, $bn per quarter (negative = model less volatile); single-period strategy",
+s = slide("Robustness: the Test A risk result survives every check",
+          "Volatility difference vs USB, Test A 2015–22, $bn per quarter (negative = model less volatile); single-period strategy",
           notes=("The grid varies forecasts, MBS assumptions, execution stress, collateral and the frozen pre-2022 LCR rates. "
                  "Without swaps the model still cuts volatility (−0.89), by holding shorter securities instead. The table "
                  "shows the multi-period main strategy under a higher LCR floor and other planning horizons."))
@@ -541,7 +524,7 @@ chart(s, XL_CHART_TYPE.BAR_CLUSTERED, labs, [("Volatility difference vs USB", va
       labels=True, fmt="0.00", legend=False, yfmt="0.0", gap=35, cat_size=10, reverse=True)
 sr = D["sens"]["rows"]
 g = lambda c, w: next((f"{r['cum']:.2f}" for r in sr if r["case"] == c and r["w"] == w), "—")  # noqa: E731
-rows = [["Main, cum. P&L $bn", "2015–22", "2022–25", "2025–26"],
+rows = [["Main, cum. P&L $bn", "Test A", "Valid.", "Test B"],
         ["Base case"] + [f"{D['sens']['base'][w]:.2f}" for w in ("oos", "dev", "holdout")],
         ["LCR ≥ 110%"] + [g("LCR minimum 110%", w) for w in ("oos", "dev", "holdout")],
         ["LCR ≥ 120%"] + [g("LCR minimum 120%", w) for w in ("oos", "dev", "holdout")],
@@ -567,11 +550,11 @@ bullets(s, ["Each decision is checked along four quarters.",
 
 # ================================================================== 19 review fixes
 s = slide("What the review changed", "Three issues raised by the team review, each fixed and rerun on every window",
-          notes=("These changes made the claims smaller and easier to defend. The 2022–25 risk claim is withdrawn; the "
-                 "2015–22 claim survives every benchmark."))
+          notes=("These changes made the claims smaller and easier to defend. The Validation 2022–25 risk claim is withdrawn; the "
+                 "Test A 2015–22 claim survives every benchmark."))
 for i, (t, d, r, c) in enumerate([
-        ("LCR rules", "Level 2 ≤ 40% of HQLA; Ginnie Mae MBS count as Level 1", "2015–22 P&L 3.96 → 3.79; risk result unchanged", MODEL),
-        ("Benchmark hedges", "M0-H adds USB's disclosed pay-fixed swaps (10-K / 10-Q)", "2022–25 risk advantage disappears; 2015–22 holds", USBH),
+        ("LCR rules", "Level 2 ≤ 40% of HQLA; Ginnie Mae MBS count as Level 1", "Test A 2015–22 P&L 3.96 → 3.79; risk result unchanged", MODEL),
+        ("Benchmark hedges", "M0-H adds USB's disclosed pay-fixed swaps (10-K / 10-Q)", "Validation 2022–25 risk advantage disappears; Test A 2015–22 holds", USBH),
         ("Look-ahead", "Missing 2023Q3 LCR disclosure carried forward, not interpolated", "LCR of two decisions changes; P&L unchanged", USB)]):
     yy = 1.8 + i * 1.45
     badge(s, 0.6, yy + 0.17, 0.8, str(i + 1), c, size=22)
@@ -586,13 +569,13 @@ note(s, "The 2026Q3 forward decision was re-recorded once (Amendment 1) before a
 s = slide("What we can and cannot claim",
           notes="The only clean evidence left is the forward test; every backtest window has now been looked at.")
 for i, (t, c, items) in enumerate([
-        ("Supported", MODEL, ["Lower P&L volatility than USB in 2015–22, significant against both benchmarks",
+        ("Supported", MODEL, ["Lower P&L volatility than USB in Test A 2015–22, significant against both benchmarks",
                               "All three layers hold in every quarter of every window",
                               "Robust to LCR buffers, forecasts, MBS assumptions and execution stress"]),
         ("Not supported", RED, ["A return advantage: positive but never significant",
                                 "Lower risk than USB after 2022, once USB's hedges are counted",
                                 "Forecasting skill: F1 does not beat the forward curve"]),
-        ("Caveats", MUTED, ["Design choices after 2022 were made with results in view",
+        ("Caveats", MUTED, ["Every historical period had been seen before the final design; only the forward test is clean",
                             "Payment-node profile (20/40/70/100%) and days-to-cash are assumptions",
                             "No deposit-duration model; quarterly data only"])]):
     x = 0.6 + i * 4.1

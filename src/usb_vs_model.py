@@ -30,7 +30,8 @@ ROOT = Path(__file__).resolve().parents[1]
 RAW, RES = ROOT / "data" / "raw", ROOT / "results"
 sys.path.insert(0, str(ROOT / "src"))
 MAIN = "VAR-XGB-MP-CF"   # v7 main: rolling 4-quarter LP, three constraint layers
-WINDOWS = {"oos": "2015Q1-2022Q2", "dev": "2022Q3-2025Q3", "holdout": "2025Q4-2026Q2"}
+from periods import BACKTEST, PERIODS as TIMELINE  # noqa: E402
+WINDOWS = {k: f"{TIMELINE[k].start}-{TIMELINE[k].end}" for k in BACKTEST}   # src/periods.py
 SEC = ["x_bill", "x_n2y", "x_n5y", "x_mbs"]
 
 

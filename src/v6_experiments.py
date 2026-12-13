@@ -37,7 +37,8 @@ from backtest import usb_sheet  # noqa: E402
 
 RES = Path(__file__).resolve().parents[1] / "results"
 STRATS = ["M0", "VAR-XGB", "VAR-XGB-CF", "VAR-XGB-MP", "VAR-XGB-MP-CF", "DED", "IMM"]
-WINDOWS = {"oos": "2015Q1-2022Q2", "dev": "2022Q3-2025Q3", "holdout": "2025Q4-2026Q2"}
+from periods import BACKTEST, PERIODS as TIMELINE  # noqa: E402
+WINDOWS = {k: f"{TIMELINE[k].start}-{TIMELINE[k].end}" for k in BACKTEST}   # src/periods.py
 B = ["res", "bill", "n2y", "n5y", "mbs"]
 # Time-weighted share of each $ that reprices within 12 months (constant balance sheet):
 # reserves overnight; bills roll every 3m; 2y/5y constant-maturity ladders roll 1/8 and 1/20 a

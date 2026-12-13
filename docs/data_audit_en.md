@@ -47,7 +47,14 @@ units and look-ahead. Each finding has an outcome: **fixed**, **tested** (sensit
 | 11 | Deposit jumps from mergers (USB 2008Q4, 2023Q2 Union Bank +16.4%) | 1,251 flagged bank-quarters | growth set to missing in `build_panel.py` (not deposit behaviour); in C1 they are exogenous funding |
 | 12 | The yardstick "worst USB quarter" (−4.08%, 2022Q4) is used for 2015–22 node margins | evaluation only | **Disclosed**: not a decision input |
 
-## 4. Bottom line
+## 4. Follow-up (2026-12-13): one clock
+
+The F2 model-comparison script used a different information clock from the rest of the system
+(forecast issued a month into the next quarter). It now uses the system's end-of-quarter clock:
+training targets ≤ t−1, and CPI and unemployment lagged one month. Periods, cutoffs and missing
+data are documented in [timeline_en.md](timeline_en.md) and tested by `tests/test_timeline.py`.
+
+## 5. Bottom line
 
 No realised outcome enters a C2 decision. The remaining issues are parameter-level (frozen
 pre-2022 LCR rates, LCR proxy level, data vintages) and were either tested or disclosed. None

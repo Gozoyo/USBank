@@ -43,9 +43,10 @@ USB = 6548
 TAUS = [0.05, 0.10, 0.50]
 SHRINK_K = 8          # prior strength of the USB offset: weight = n / (n + K)
 BURN_IN_START = "2010Q1"
-DEV = ("2015Q1", "2025Q4")
-HOLDOUT = ("2026Q1", "2026Q3")
-FREEZE = "2025Q4"     # last target quarter any holdout model may train on
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from periods import F2_EVAL, F2_FREEZE_TARGET, F2_HOLD, f2_train_cutoff  # noqa: E402
+DEV, HOLDOUT = F2_EVAL, F2_HOLD
+FREEZE = F2_FREEZE_TARGET   # last target a model frozen at the end of 2025Q4 may train on (2025Q3)
 
 BANK_X = ["log_assets", "unins_sh", "nib_sh", "brok_sh", "time_sh", "core_sh", "cash_ta",
           "sec_ta", "afs_sh", "ust_ta", "mbs_ta", "ltd", "eq_ta", "t1_ratio", "borr_ta",
@@ -194,8 +195,9 @@ def run(mode: str) -> None:
     fitted, fit_year = None, None
     for tq in targets:
         tk = qkey(tq)
-        # Refit once a year (dev) on targets strictly before this year; holdout uses FREEZE.
-        cutoff = qkey(FREEZE) if mode == "holdout" else (int(tq[:4]) * 4 - 1)
+        # Refit once a year (dev) at the first decision of the year, end of Q4 of the previous
+        # year, on targets observable then (<= Q3 of the previous year); holdout uses FREEZE.
+        cutoff = qkey(f2_train_cutoff(tq, mode))
         if fitted is None or (mode == "dev" and fit_year != tq[:4]):
             fitted = fit_models(f[f["tk"] <= cutoff])
             fit_year = tq[:4]

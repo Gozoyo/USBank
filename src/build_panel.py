@@ -3,10 +3,11 @@
 Run:  python src/build_panel.py      (after collect_data.py)
 Writes data/processed/panel.csv and data/processed/panel_notes.json
 
-Information set: bank features are from the Call Report for quarter t and macro
-features are quarter-t averages / changes. In practice the quarter-t Call Report
-is public about 30 days after quarter end, so the forecast is issued about one
-month into quarter t+1 (stated in the report as a limitation).
+Information set (src/periods.py): the forecast is made at the end of quarter t. Market
+series (yields, fed funds, VIX, oil) are quarter-t averages; CPI and unemployment, released
+the month after, use months up to the second month of t. Bank features are from the quarter-t
+Call Report: for USB this is its own balance sheet; peer rows enter training only once their
+target is observable (targets <= t-1, see f2_conditional.py).
 """
 from __future__ import annotations
 
@@ -22,6 +23,7 @@ OUT.mkdir(parents=True, exist_ok=True)
 USB_CERT = 6548
 MNA_JUMP = 15.0  # % quarterly deposit growth above which we treat the quarter as M&A
 COVID_QTRS = {"2020Q1", "2020Q2"}  # system-wide deposit surge: keep large jumps here
+PUB_LAG_1M = {"CPIAUCSL", "UNRATE"}  # monthly releases published in the next month (src/periods.py)
 
 
 def load_macro() -> pd.DataFrame:
@@ -32,6 +34,8 @@ def load_macro() -> pd.DataFrame:
         df["date"] = pd.to_datetime(df["date"])
         df[sid] = pd.to_numeric(df[sid], errors="coerce")
         s = df.set_index("date")[sid].dropna()
+        if sid in PUB_LAG_1M:   # released in the following month: at quarter-end only months 1-2 are out
+            s = s.shift(1)
         g = s.groupby(s.index.to_period("Q"))
         return g.mean() if how == "mean" else g.last()
 

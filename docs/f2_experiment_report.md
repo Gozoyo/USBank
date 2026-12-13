@@ -1,5 +1,11 @@
 # F2 liquidity-demand forecasting: first-round experiment report
 
+> **Update 2026-12-13.** The numbers below predate the unified information clock
+> ([timeline_en.md](timeline_en.md)): the F2 comparison then trained on targets through t and
+> used full-quarter CPI and unemployment. Rerun with targets ≤ t−1 and lagged releases, pinball
+> losses move by at most 0.04 and the model ranking is unchanged. Current values:
+> `results/f2_summary_dev.csv`, `results/f2_summary_holdout.csv`.
+
 Date: 2026-12-10 · Code: `src/` · Results: `results/` · Status: first round, untuned
 
 ## 1. Research question

@@ -36,8 +36,10 @@ LAM = 0.0609
 HS = [1, 3]
 EVAL_TAU = [3, 24, 60, 120]          # maturities (months) reported
 FACT = ["L", "S", "C"]
-DEV_FIRST, DEV_LAST = "2010-01", "2025-12"
-HOLD_LAST = "2026-11"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from periods import F1_EVAL, F1_HOLD_LAST  # noqa: E402
+DEV_FIRST, DEV_LAST = F1_EVAL          # evaluation targets; holdout models frozen at DEV_LAST
+HOLD_LAST = F1_HOLD_LAST
 XGB_P = dict(n_estimators=200, learning_rate=0.05, max_depth=2, subsample=0.8,
              colsample_bytree=0.8, min_child_weight=10, random_state=0)
 

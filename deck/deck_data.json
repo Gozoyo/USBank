@@ -1135,40 +1135,40 @@
    "model": "CP",
    "n": 12950,
    "breach_rate": 0.04,
-   "mean_q05_at_breach": -6.26,
-   "mean_outflow_at_breach": -14.51,
-   "mean_overshoot_pp": 8.25,
-   "median_overshoot_pp": 3.74
+   "mean_q05_at_breach": -6.28,
+   "mean_outflow_at_breach": -14.55,
+   "mean_overshoot_pp": 8.27,
+   "median_overshoot_pp": 3.78
   },
   {
    "sample": "peer panel 2010-2025",
    "model": "GL",
    "n": 12950,
-   "breach_rate": 0.06,
-   "mean_q05_at_breach": -4.57,
-   "mean_outflow_at_breach": -9.13,
-   "mean_overshoot_pp": 4.56,
-   "median_overshoot_pp": 1.68
+   "breach_rate": 0.05,
+   "mean_q05_at_breach": -5.1,
+   "mean_outflow_at_breach": -9.84,
+   "mean_overshoot_pp": 4.74,
+   "median_overshoot_pp": 1.69
   },
   {
    "sample": "peer panel 2010-2025",
    "model": "GX",
    "n": 12950,
    "breach_rate": 0.04,
-   "mean_q05_at_breach": -8.42,
-   "mean_outflow_at_breach": -14.28,
-   "mean_overshoot_pp": 5.86,
-   "median_overshoot_pp": 2.43
+   "mean_q05_at_breach": -8.36,
+   "mean_outflow_at_breach": -14.38,
+   "mean_overshoot_pp": 6.02,
+   "median_overshoot_pp": 2.51
   },
   {
    "sample": "peer panel 2010-2025",
    "model": "LOCAL",
-   "n": 12864,
+   "n": 12825,
    "breach_rate": 0.07,
-   "mean_q05_at_breach": -3.26,
-   "mean_outflow_at_breach": -6.42,
-   "mean_overshoot_pp": 3.16,
-   "median_overshoot_pp": 1.46
+   "mean_q05_at_breach": -3.15,
+   "mean_outflow_at_breach": -6.43,
+   "mean_overshoot_pp": 3.28,
+   "median_overshoot_pp": 1.51
   }
  ],
  "aoci": {
