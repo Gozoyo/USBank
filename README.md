@@ -16,6 +16,7 @@ are in-sample.
 ## Reports
 
 - **Final report (v8): `docs/final_report_en.md`** — full method (F1/F2 math, liquidity supply and demand, C1 state equations, C2, execution), model vs USB, dedication vs immunization, ML decision value, 2026 energy-shock case study.
+- Team deck (v8 edit of the team slides): `deck/USB_ALM_team_deck_v8.pptx`, built by `python deck/build_team_deck.py "<team deck .pptx>"`
 
 - **System v5 report (latest):** [docs/system_v5_report_en.md](docs/system_v5_report_en.md). Covers the Liquidity Execution Module, constraint attribution (slack, shadow price, binding frequency), forecast shrinkage, the robustness grid, the validation chain, and a pre-registered forward test ([docs/forward_test_preregistration.md](docs/forward_test_preregistration.md)).
 - **Framework, definitions and time structure (v7):** [docs/definitions_and_framework_en.md](docs/definitions_and_framework_en.md). Maximise return subject to three layers: Cash Flow (payment nodes day 1/7/30/90, the bond-dedication time structure), Regulatory Liquidity (30-day LCR) and Capital Defence (rate-shock loss vs capital, swaps). Covers which resource covers which risk (liquidity buffer vs capital), what the F2 quantile is (and why it is not a VaR), one data-frequency rule, the dedication / immunization benchmarks, the multi-period C2, and why each model was chosen. v7 main configuration: VAR-XGB-MP-CF, a rolling 4-quarter (multi-period) LP with all three layers.
