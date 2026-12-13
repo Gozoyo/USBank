@@ -47,6 +47,9 @@ from alm import (CF_DAYS, CF_NODES, PARAMS, SEC, bucket_returns, lcr_rows_coef, 
                  stressed, survival_coeffs, swap_value)
 
 PARAMS.setdefault("mp_horizon", 4)       # planning horizon H, quarters
+PARAMS.setdefault("track_band", 0.10)   # -TR: each bucket's pool share within +/- this of the
+                                         # reference (USB's actual) share, every stage (internal
+                                         # policy limit, authors' choice; swaps not tracked)
 PARAMS.setdefault("cet1_floor", 0.045)   # post-stress CET1 minimum (4.5%, the regulatory
                                          # minimum the stress capital buffer may be used down to)
 
@@ -120,6 +123,13 @@ def solve_mp(inp: dict) -> dict:
             r = np.zeros(nv); r[at(tau, "x"):at(tau, "x") + 5] = -w
             r[at(tau, "e"):at(tau, "e") + ns] = w[SEC]; r[at(tau, "s_lcr")] = -1
             Aub.append(r); bub.append(ex - P["lcr_min"] * inp["nco"])
+        if "w_ref" in inp:                                                       # tracking band
+            for j in range(5):
+                for sgn in (1.0, -1.0):      # sgn (x_j - w_j sum x) <= band sum x
+                    r = np.zeros(nv)
+                    r[at(tau, "x"):at(tau, "x") + 5] = -sgn * inp["w_ref"][j] - P["track_band"]
+                    r[at(tau, "x", j)] += sgn
+                    Aub.append(r); bub.append(0.0)
         c_min = P["c_min_dep"] * inp["dep"]
         for s in range(S):                                                       # survival
             v, margin = survival_coeffs(inp["scen_dy"][s])
@@ -135,7 +145,8 @@ def solve_mp(inp: dict) -> dict:
                     v, margin = survival_coeffs(inp["scen_dy"][s])
                     r = np.zeros(nv); r[at(tau, "x"):at(tau, "x") + 5] = -v * av
                     r[at(tau, "e"):at(tau, "e") + ns] = (v * av)[SEC] + margin[SEC]
-                    r[at(tau, "k")] = -1; r[at(tau, "h")] = -min(swap_value(inp["scen_dy"][s]), 0.0)
+                    r[at(tau, "k")] = -float(n >= P["k_day"])                     # line from day k_day
+                    r[at(tau, "h")] = -min(swap_value(inp["scen_dy"][s]), 0.0)
                     r[at(tau, "s_surv", s)] = -1
                     Aub.append(r); bub.append(-(phi * inp["scen_demand"][s] + c_min))
         r = np.zeros(nv); r[at(tau, "buy"):at(tau, "buy") + ns] = 1; r[at(tau, "s_trade")] = -1

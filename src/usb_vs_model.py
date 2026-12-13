@@ -140,7 +140,7 @@ def strategy_layer() -> pd.DataFrame:
 
 def figure() -> None:
     full = pd.concat([pd.read_csv(RES / f"bt_log_{w}.csv") for w in WINDOWS]).sort_values("qtr")
-    m0, mm = (full[full["strategy"] == s].set_index("qtr") for s in ["M0", MAIN])
+    m0, mh, mm = (full[full["strategy"] == s].set_index("qtr") for s in ["M0", "M0-H", MAIN])
     fig, ax = plt.subplots(2, 2, figsize=(15, 8))
     cols = {"x_res": "reserves", "x_bill": "T-bills", "x_n2y": "2y", "x_n5y": "5y", "x_mbs": "MBS"}
     colors = ["#9ecae1", "#4292c6", "#fdae6b", "#e6550d", "#756bb1"]
@@ -150,15 +150,22 @@ def figure() -> None:
         if g is mm:
             a.plot(range(len(g)), g["swap_notional"], color="k", lw=1.2, ls="--", label="pay-fixed swaps")
         a.set_title(t, fontsize=10)
+    ax[0, 0].plot(range(len(mh)), mh["swap_notional"], color="k", lw=1.2, ls="--",
+                  label="disclosed pay-fixed FV hedges (10-K/10-Q, U.S. Bancorp)")
+    ax[0, 0].legend(fontsize=7, loc="upper left", ncol=2)
     ax[0, 1].legend(fontsize=7, loc="upper left", ncol=3)
     ax[1, 0].plot(range(len(m0)), net_dur(m0), color="#444444", label="USB actual")
+    ax[1, 0].plot(range(len(mh)), net_dur(mh), color="#444444", ls="--",
+                  label="USB with disclosed hedges (M0-H), net of swaps")
     ax[1, 0].plot(range(len(mm)), mm["dur_pool"], color="#d62728", ls=":", label=f"model, gross of swaps")
     ax[1, 0].plot(range(len(mm)), net_dur(mm), color="#d62728", label=f"model ({MAIN}), net of swaps")
     ax[1, 0].set_title("Pool duration, years", fontsize=10)
     ax[1, 0].legend(fontsize=8)
     diff = (mm["pnl"] - m0["pnl"]).cumsum()
     ax[1, 1].bar(range(len(mm)), mm["pnl"] - m0["pnl"], color=np.where(mm["pnl"] >= m0["pnl"], "#2ca02c", "#d62728"))
-    ax[1, 1].plot(range(len(mm)), diff, color="k", lw=1.2, label="cumulative")
+    ax[1, 1].plot(range(len(mm)), diff, color="k", lw=1.2, label="cumulative, vs USB's reported book (M0)")
+    ax[1, 1].plot(range(len(mm)), (mm["pnl"] - mh["pnl"]).cumsum(), color="k", lw=1.2, ls="--",
+                  label="cumulative, vs USB with disclosed hedges (M0-H)")
     ax[1, 1].axhline(0, color="grey", lw=0.6)
     ax[1, 1].set_title("Model minus USB: quarterly pool P&L (bars) and cumulative, $bn", fontsize=10)
     ax[1, 1].legend(fontsize=8)

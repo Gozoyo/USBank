@@ -240,6 +240,48 @@ def test_lp_respects_level2_cap():
     assert lcr(free["x"], free["e"], 0.0, inp["nco"]) < PARAMS["lcr_min"]   # uncapped LP breaks it
 
 
+def test_reserve_floor_holds_in_single_and_multi_period():
+    """Operating cash floor: reserves >= res_floor_dep x deposits, on by default."""
+    assert PARAMS["res_floor_dep"] > 0
+    inp = dict(x_prev=np.array([5, 5, 5, 5, 80.0]))
+    for sol in (solve(toy(**inp)), solve_mp(mp_toy(**inp))):
+        assert sol["ok"] and sol["status"] == "ok", sol
+        assert sol["x"][0] >= PARAMS["res_floor_dep"] * 400 - 1e-9
+
+
+def test_mp_tracking_band_keeps_shares_near_reference():
+    """-TR: every bucket's pool share stays within track_band of the reference (USB) share."""
+    w = np.array([0.30, 0.10, 0.20, 0.20, 0.20])
+    free, sol = solve_mp(mp_toy()), solve_mp(dict(mp_toy(), w_ref=w))
+    assert sol["ok"] and sol["status"] == "ok", sol
+    assert np.abs(free["x"] / free["x"].sum() - w).max() > PARAMS["track_band"] + 1e-6   # binds
+    for p in sol["plan"]:
+        assert np.all(np.abs(p["x"] / p["x"].sum() - w) <= PARAMS["track_band"] + 1e-7)
+
+
+def test_committed_line_counts_only_from_day_30():
+    """Days 1 and 7 must be met by reserves and Treasuries alone; the undrawn line k counts
+    only from day k_day (30). Margins recomputed by hand, without k."""
+    from alm import CF_DAYS, CF_NODES, survival_coeffs
+    assert PARAMS["k_day"] == 30
+    # MBS-heavy book, heavy run (D = 60), loose capital limits: with the old rule (k from day 1)
+    # this toy relies on a $14.9bn line and its own cash falls $14.9bn short on days 1-7
+    inp = dict(x_prev=np.array([5, 0, 0, 0, 95.0]), lendable=40.0, scen_demand=np.full(6, 60.0),
+               nco=15.0, rwa=5000.0)
+    ti, mi = toy(**inp), dict(mp_toy(**inp), cet1=400.0)
+    for sol, i in [(solve(dict(ti, cf_nodes=1.0)), ti), (solve_mp(dict(mi, cf_nodes=1.0)), mi)]:
+        assert sol["ok"] and sol["status"] == "ok", sol
+        x, e, h = sol["x"], sol["e"], sol["h"]
+        for s in range(6):
+            v, margin = survival_coeffs(i["scen_dy"][s])
+            for n, phi in CF_NODES:
+                if n >= PARAMS["k_day"]:
+                    continue
+                own = ((x - e) * v * (CF_DAYS <= n)).sum() - e @ margin \
+                    + min(swap_value(i["scen_dy"][s]), 0.0) * h - phi * i["scen_demand"][s]
+                assert own >= PARAMS["c_min_dep"] * i["dep"] - 1e-6, (n, s, own)
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):
