@@ -176,7 +176,7 @@ def figure() -> None:
         for x0 in ["2022Q3", "2025Q4"]:
             if x0 in q:
                 a.axvline(q.index(x0) - 0.5, color="grey", lw=0.6, ls=":")
-    fig.suptitle("USB actual vs model, 2015Q1-2026Q2 (2015-22 strict OOS | dev | holdout)", fontsize=11)
+    fig.suptitle("USB actual vs model, 2015Q1-2026Q2 (Test A 2015-22 | Validation | Test B)", fontsize=11)
     fig.tight_layout()
     fig.savefig(RES / "fig_usb_vs_model.png", dpi=150)
 

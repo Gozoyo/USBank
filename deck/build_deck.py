@@ -638,7 +638,7 @@ text(s, f"Every bar stays below zero (range {min(vals):.2f} to {max(vals):.2f}).
 # ================================================================== dedication vs immunization (v8)
 s = slide("Bond dedication protects timing; immunization protects value",
           "Same LP, same data; DED pays the stressed outflow from cash and bills, IMM sets net duration to zero",
-          notes=("Dedication buys timing safety cheaply: about the same P&L and two to three times the survival margin; "
+          notes=("Dedication buys timing safety cheaply: about the same P&L and 1.5 to 1.9 times the survival margin; "
                  "we adopt its time structure as the payment-node layer. Immunization wins when rates rise and gives up "
                  "carry otherwise; immunizing only the securities book leaves the bank exposed through deposit duration."))
 chart(s, XL_CHART_TYPE.COLUMN_CLUSTERED, WL,
@@ -655,10 +655,10 @@ rows = [["Cum. P&L, $bn", "Main", "DED", "IMM"]] + [
     [lab.split()[0] + " " + lab.split()[1], f"{di[k][MAIN]['pnl']:.2f}", f"{di[k]['DED']['pnl']:.2f}", f"{di[k]['IMM']['pnl']:.2f}"]
     for lab, k in W3]
 table(s, rows, 8.95, 1.75, 3.75, [1.35, 0.8, 0.8, 0.8], row_h=0.5, size=12)
-bullets(s, ["DED: same return, 2–3× the survival margin → adopted as payment nodes.",
+bullets(s, ["DED: same return, 1.5–1.9× the survival margin → adopted as payment nodes.",
             "IMM: near-zero risk; −$4.7bn carry when rates fell.",
             "Assets-only immunization ignores deposit duration."], 8.95, 3.95, 3.75, 2.3, size=13)
-note(s, "Worst IRRBB capital hit: main 213bp, IMM 11bp (Test A). Dedication needs $12–33bn more borrowing to keep MBS carry.", 6.4)
+note(s, "Worst IRRBB capital hit: main 213bp, IMM 11bp (Test A). Dedication needs $12–28bn more borrowing to keep MBS carry.", 6.4)
 
 # ================================================================== ML decision value (v8)
 s = slide("Machine learning buys insurance, not return",

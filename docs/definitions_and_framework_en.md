@@ -353,7 +353,7 @@ from cash in hand. Result:
 - No intra-quarter execution is needed: $0 vs $67–97mn for the model in 2015–2022.
 - Costs little in 2022–26: $0.04–0.09bn of P&L per window. In 2015–22 it earns $0.28bn more
   than VAR-XGB (4.50 vs 4.22).
-- Needs $12–33bn more secured borrowing to keep MBS carry.
+- Needs $12–28bn more secured borrowing to keep MBS carry.
 
 It remains a conservative alternative configuration.
 

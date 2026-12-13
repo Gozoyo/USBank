@@ -1,0 +1,603 @@
+\documentclass[11pt]{article}
+
+\usepackage[margin=1in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{caption}
+\usepackage{threeparttable}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage[authoryear,round]{natbib}
+\usepackage{xcolor}
+\usepackage[colorlinks=true,linkcolor=blue!50!black,citecolor=blue!50!black,urlcolor=blue!50!black]{hyperref}
+
+\setlist{itemsep=2pt,topsep=4pt}
+\captionsetup{font=small,labelfont=bf}
+\newcommand{\Dep}{\mathit{Dep}}
+\newcommand{\NF}{\mathit{NF}}
+
+\title{A Forecast-Driven Liquidity and Capital ALM System for U.S.\ Bancorp:\\
+Hard Risk Layers, Multi-Period Planning and an Out-of-Sample Comparison with the Bank's Book}
+
+\author{Zhengyue Guo \and Ryan Vladimir \and Renzo Larrea \and Mark Deng}
+
+\date{MATH 583 Final Project, Fall 2026\\December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+We build an asset--liability management (ALM) system for the liquidity pool of U.S.\ Bank N.A.\
+(USBNA) and replay it, quarter by quarter, against the bank's reported book.
+Four modules run in order: a Nelson--Siegel/VAR model of the Treasury curve (F1), a
+rate-conditional quantile model of deposit growth trained on 318 peer banks (F2), a stock-flow
+ledger that keeps assets equal to liabilities plus equity (C1), and a rolling four-quarter linear
+programme that maximises expected return subject to three hard layers: cash-flow survival with
+payment dates, the Liquidity Coverage Ratio, and a capital-shock budget (C2).
+Every strategy faces the same rates, deposit flows and prices through the same ledger.
+In the 2015Q1--2022Q2 window the model's quarterly P\&L volatility is \$1.83bn against \$2.70bn
+for USB's reported book (difference $-0.88$, 90\% block-bootstrap interval $[-1.31,-0.27]$) and
+\$2.55bn for that book plus USB's disclosed swaps ($-0.73$, $[-1.08,-0.26]$); its worst modelled
+CET1 loss under the six IRRBB shocks is 213bp against 468bp.
+Cumulative P\&L is higher in every window but never significantly so, and after 2022 the risk
+advantage disappears once USB's own hedges are counted.
+No rate model beats the forward curve; the machine-learning deposit model changes outcomes only
+when collateral is scarce, where it acts as insurance rather than a source of return.
+Every historical window was seen during development, so these results are post hoc; a
+decision for 2026Q3 was recorded before its outcome and will be scored when the 2026Q4 Call
+Report is published.
+\end{abstract}
+
+\section{Introduction}
+
+A bank cannot forecast a shock such as the oil-price spike of 2026. It can only choose how its
+balance sheet is positioned before the shock arrives. This paper asks whether a forecast-driven,
+constraint-based ALM system could have run U.S.\ Bancorp's securities and liquidity book with less
+risk than the bank did over 2015--2026.
+
+The system separates three risks and the resource that covers each. Cash needs are paid with
+cash: a deposit run is met with reserves, Treasuries, secured borrowing and a committed line.
+The regulator's 30-day test is met with high-quality liquid assets. Rate and spread losses are
+absorbed by capital and reduced with pay-fixed swaps. A \$20bn cash shortfall cannot be paid
+with \$50bn of equity, so the three layers enter the optimiser as separate hard constraints and
+return is maximised only inside them.
+
+Our contributions are:
+\begin{enumerate}
+\item A complete, auditable pipeline from public data to a trade ticket: rate scenarios, a
+  deposit-stress quantile per scenario, a balance-sheet ledger checked every quarter, and a
+  multi-period linear programme with shadow prices.
+\item Formal definitions of total liquidity demand and supply, including payment dates at days
+  1, 7, 30 and 90, a Level~2 cap in the LCR, and an intra-quarter execution check.
+\item An out-of-sample comparison with USB's reported book and with that book plus its disclosed
+  hedges, on one information clock, with block-bootstrap intervals.
+\item Two decision-value tests: whether better forecasts change outcomes, and how the main
+  strategy compares with bond dedication and immunization.
+\end{enumerate}
+
+\section{Related work}
+
+Yield curves are summarised by the three Nelson--Siegel factors \citep{nelson1987}; forecasting
+the factors with autoregressions is due to \citet{diebold2006}. We compare forecasts with the
+test of \citet{diebold1995} and use the term-premium estimates of \citet{adrian2013} for one
+competitor. Deposit behaviour links rates to liquidity demand: deposit franchises make deposit
+rates sticky \citep{drechsler2021}, and rate hikes raise run risk through low-beta uninsured
+deposits \citep{drechsler2023}. Runs in 2023 hit many more banks than the two that failed
+\citep{cipriani2024}. Because USB itself never had a run, we learn the tail from a panel of
+peers, in the spirit of global forecasting models \citep{montero2021}, using quantile regression
+\citep{koenker1978,koenker2005} and quantile gradient boosting \citep{chen2016}. Regulatory inputs
+are the U.S.\ LCR rule \citep{lcr2014} and the BCBS IRRBB shocks \citep{bcbs2016}; model choices
+follow the interpretability expected under SR~11-7 \citep{sr117}.
+
+\section{Data and evaluation design}
+\label{sec:data}
+
+\paragraph{Sources.} All inputs are public (Table~\ref{tab:data}). Market data come from FRED.
+The peer panel is the FDIC Call Report data for 318 banks that ever had assets of at least
+\$10bn, 2005Q1--2026Q3, 20,636 bank-quarters. USB's own data are the USBNA Call Report
+(87 quarters), its LCR disclosures from 2022Q3, and the pay-fixed swap notionals in its 10-K and
+10-Q filings.
+
+\begin{table}[t]
+\centering\small
+\caption{Data sources. Every series enters a decision only after its publication date.}
+\label{tab:data}
+\begin{tabularx}{\linewidth}{@{}l>{\raggedright\arraybackslash}Xll@{}}
+\toprule
+Source & Content & Coverage & Used in \\
+\midrule
+FRED Treasury curve & 1m--30y constant-maturity yields & 1962--2026 & F1, C1 prices \\
+FRED macro & Fed funds, IORB, mortgage rate, VIX, Brent, CPI, unemployment & 1954--2026 & F1, F2, C1 \\
+FDIC Call Reports & 318 banks: deposits, deposit mix, assets, capital & 2005Q1--2026Q3 & F2 training \\
+USBNA Call Report & Balance sheet, AFS by type, pledged, CET1, RWA & 87 quarters & C1, C2 \\
+USB LCR disclosures & HQLA, Level 2, net cash outflow & 2022Q3--2026Q2 & Layer 2 \\
+USB 10-K / 10-Q & Pay-fixed fair-value-hedge notionals & 2014--2026 & benchmark M0-H \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{Information clock.} The decision is made at the end of quarter $t$. Market data are
+known through $t$; CPI and unemployment through month 2 of $t$; USB's book at $t$; peer Call
+Reports and USB's LCR disclosure through $t-1$. Realised outcomes enter only the ledger, after
+the decision. Ten automated tests check these lags.
+
+\paragraph{Evaluation periods.} Models are refitted in real time, so every period is
+out of sample for its own forecasts (Figure~\ref{fig:timeline}). The periods differ in how much
+they shaped design choices (Table~\ref{tab:periods}). Test~A was pre-registered for the v4
+system; its failure on one check (realised reserves went negative) motivated later changes, so
+results for the current system on Test~A are post hoc. Validation was used for design choices.
+Test~B was seen in an earlier version. Only the forward test is clean.
+
+\begin{table}[t]
+\centering\small
+\caption{Evaluation periods (decision quarters).}
+\label{tab:periods}
+\begin{tabular}{@{}llrl@{}}
+\toprule
+Period & Quarters & $n$ & Status \\
+\midrule
+Training history & before 2015 & -- & models trained, nothing scored \\
+Test A & 2015Q1--2022Q2 & 30 & pre-registered in v4; post hoc for the current system \\
+Validation & 2022Q3--2025Q3 & 13 & design choices made here \\
+Test B & 2025Q4--2026Q2 & 3 & models frozen at end of 2025Q4; descriptive \\
+Forward test & 2026Q3 & 1 & decision recorded before the outcome; scored after January 2027 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/fig_timeline.png}
+\caption{Data coverage, gaps and evaluation periods. Hatching marks data that do not exist; the
+dashed line is where the models were frozen.}
+\label{fig:timeline}
+\end{figure}
+
+\paragraph{Gaps.} USB's LCR is not disclosed before 2022Q3; we hold the 2022Q3 outflow ratios
+fixed, a parameter look-ahead whose effect we test (Section~\ref{sec:robust}). The missing 2023Q3
+disclosure is carried forward. Swap notionals are interpolated between year-ends. The 2023Q2
+Union Bank merger quarter is dropped from the deposit targets.
+
+\paragraph{Benchmarks.} M0 is USB's reported securities and liquidity book in each quarter, run
+through our pricing and ledger. M0-H adds the pay-fixed swaps USB disclosed, priced like the
+model's swaps; this benchmark was added after the main test. The model (VAR-XGB-MP-CF) starts
+from USB's book in 2015Q1 and then follows its own decisions.
+
+\section{Methods}
+
+\subsection{Scope: the liquidity pool}
+
+C2 decides only the liquidity pool, reserves plus available-for-sale (AFS) securities, together
+with secured borrowing and swaps (Figure~\ref{fig:scope}). Loans, held-to-maturity securities
+and other items are read from each quarter's Call Report; deposits are exogenous but stressed
+by F2. The identity $A=L+E$ becomes a pool identity,
+\begin{equation}
+x_{res}+\sum_{i\in\text{sec}}x_{i,t}=\NF_t+b_t+E_t,\qquad
+\NF_t=\Dep_t+OL_t-HTM_t-Loans_t-OA_t,
+\label{eq:pool}
+\end{equation}
+where $\NF$ is exogenous net funding (\$56bn at 2026Q2), $b$ secured borrowing and $E$ equity.
+Whatever deposits and loans do, the pool absorbs the difference. At 2026Q2 the pool is \$154bn
+of total assets of \$706bn. All P\&L figures below refer to this pool, not to the whole bank.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.85\linewidth]{figures/fig_balance_sheet_scope.png}
+\caption{USBNA balance sheet at 2026Q2 (Call Report, \$bn), split by what C2 decides, what is
+exogenous and what evolves with the strategy's P\&L.}
+\label{fig:scope}
+\end{figure}
+
+\subsection{F1: rate scenarios}
+
+Each month-end the constant-maturity curve is fitted with Nelson--Siegel factors
+$f_t=(L_t,S_t,C_t)$ and the decay $\lambda=0.0609$ of \citet{diebold2006}:
+\begin{equation}
+y_t(\tau)=L_t+S_t\,\frac{1-e^{-\lambda\tau}}{\lambda\tau}
++C_t\left(\frac{1-e^{-\lambda\tau}}{\lambda\tau}-e^{-\lambda\tau}\right).
+\end{equation}
+Competing forecasts of $f_{t+h}$ ($h=1,3$ months, expanding window) are a random walk (RW), the
+forward curve (FWD), AR(1) per factor, a VAR(1), forwards net of the ACM term premium, and
+gradient-boosted trees (XGB). The VAR forecast is shrunk towards no change with a weight
+estimated in real time,
+\begin{equation}
+\tilde f_{k,t+h}=f_{k,t}+\lambda_{k,t}\big(\hat f^{VAR}_{k,t+h}-f_{k,t}\big),\qquad
+\lambda_{k,t}=\operatorname{clip}_{[0,1]}\frac{\sum_s d_{k,s}e_{k,s}}{\sum_s d_{k,s}^2},
+\end{equation}
+where $d$ is the model's forecast change, $e$ the realised change, and the sums run only over
+targets observed by $t$. The scenario fan is the shrunk centre plus the empirical 5\% and 95\%
+quantiles of its past errors, for level and slope, plus the six BCBS IRRBB shocks: eleven
+scenarios per quarter.
+
+\subsection{F2: deposit-stress quantiles}
+
+The target $g_{i,t+1}$ is the log growth (\%) of bank $i$'s deposits from $t$ to $t+1$. F2
+estimates the conditional quantile
+\begin{equation}
+Q_\tau\big(g_{i,t+1}\mid Z_{i,t},\,\Delta y^{3m}_{t+1}(s),\,\Delta y^{10y}_{t+1}(s)\big),
+\qquad \tau\in\{0.05,0.10,0.50\},
+\end{equation}
+where $Z$ holds last quarter's growth, the uninsured share and its product with the fed funds
+rate, the non-interest-bearing share times cumulative hikes, log assets, equity over assets,
+the four-quarter change in fed funds and the VIX. The scenario's rate changes enter alone and
+interacted with the deposit shares. Two estimators minimise the pinball loss
+$\rho_\tau(u)=u(\tau-\mathbb 1\{u<0\})$: linear quantile regression (LIN) and quantile XGBoost
+(main; 300 trees, depth 3, learning rate 0.05, fixed in advance). Training uses large peers
+(assets $\ge$ \$100bn) with USB left out and targets up to $t-1$. The output is USB's quantile on
+a grid of rate changes, from which C2 reads the stress for any scenario.
+
+\subsection{Liquidity demand and supply}
+
+For scenario $s$, with holdings $x$, pledged securities $e$, borrowing $b$, committed line $k$
+and swap notional $h$, 90-day liquidity demand is
+\begin{equation}
+D(s)=\max\big(0,-Q_{0.05}(s)\big)\Dep_t+\rho^{nd}_{t-1}\Dep_t
++\sum_i(1-h^{repo}_i)\,\ell_i(s)\,e_i+\max\big(0,-v^{sw}(s)\big)h,
+\end{equation}
+the sum of F2's deposit run-off, non-deposit outflows at the rate in USB's latest LCR disclosure
+(7.9\% of deposits at 2026Q2), margin calls on pledged collateral and swap variation margin;
+$\ell_i(s)$ is bucket $i$'s price loss, including a 54bp MBS spread shock. Supply is
+\begin{equation}
+S(s)=\sum_i (x_i-e_i)\big(1-\ell_i(s)-h^{sale}_i\big)+k.
+\end{equation}
+The survival constraint is $S(s)-D(s)\ge C_{\min}=1\%\times\Dep_t$ for every $s$. Payment nodes
+add timing: by days 1, 7 and 30, 20\%, 40\% and 70\% of $D(s)$ is due, and only sources cashable
+by then count (reserves on day 0, bills and notes T+1, MBS after about 30 days, the committed line
+only from day 30). Reserves must also stay at or above 3.6\% of deposits, the 95th percentile of
+USB's quarterly net funding outflow over 2005--2014.
+
+For the 2026Q3 decision the binding scenario is the +200bp parallel shock:
+$D=2.94\%\times541.9+7.9\%\times541.9=15.9+42.8=58.7$, $S=112.5$, so $S-D=53.8\ge5.4$.
+
+\subsection{C1: the ledger}
+
+Securities change only by trades and price,
+\begin{equation}
+x_{i,t+1}=x_{i,t}+\text{Buy}_{i,t}-\text{Sell}_{i,t}+\Delta MV_{i,t},\qquad
+\Delta MV_{i,t}=-\big(D_i\Delta y_i-\tfrac12C_i\Delta y_i^2\big)x_{i,t},
+\end{equation}
+with duration $D_i$ and convexity $C_i$ (negative for MBS). Every cash flow lands in reserves:
+\begin{align}
+C_{t+1}=C_t&+\text{Sales}-\text{Purchases}+\Delta b-\text{TC}
++\tfrac14 y_0\cdot x_t+\tfrac14 r^{res}C_t-\tfrac14(f\!f+s^b)b_t-\tfrac14 f^k k_t\nonumber\\
+&+\tfrac14(f\!f-y^{5y})h_t+v^{sw}(\Delta y)h_t-\text{Tax}_t+\Delta\NF_t+\Delta E^{other}_t.
+\end{align}
+Pool P\&L is $\Pi_t=NII_t+\sum_i\Delta MV_{i,t}+v^{sw}h_t-\text{TC}_t$; equity follows
+$E_{t+1}=E_t+(1-\tau)\Pi_t+\Delta E^{other}_t$; AOCI by bucket follows
+$A_{i,t+1}=A_{i,t}(1-\text{sold share}_i)+\Delta MV_{i,t}$. CET1 excludes AOCI and equals USB's
+CET1 plus the cumulative after-tax earnings gap between strategy and USB. The identity
+$\sum_i x_{i,t+1}-b_{t+1}=\NF_{t+1}+E_{t+1}$ is asserted to $10^{-6}$ after every quarter. Run on
+USB's own book, the ledger's quarterly AOCI change has correlation 0.84 with USB's reported AOCI
+in 2015--22, when USB carried almost no hedges, and 0.38 in 2022--25, when hedge accounting, the
+AFS-to-HTM transfer and the Union Bank acquisition, none of which the ledger models, enter.
+
+\subsection{C2: the optimiser}
+
+The single-period problem is
+\begin{equation}
+\max\ \mathbb E[\Pi_t]=\sum_i\big(\tfrac14y_{0,i}-\ell_i(\bar s)\big)x_i
++\big(\tfrac14(f\!f-y^{5y})+v^{sw}(\bar s)\big)h-\tfrac14(f\!f+s^b)b-\tfrac14f^kk
+-\text{TC}(x-x^{prev}),
+\end{equation}
+on the F1 centre path $\bar s$, subject to the constraints in Table~\ref{tab:constraints}. The
+LCR's Level~2 cap, $\text{HQLA}=L_1+\min(L_2,\tfrac23L_1)$, equals the two linear rows
+$L_1+L_2\ge NCO$ and $\tfrac53L_1\ge NCO$. The main engine plans $H=4$ quarters in one LP with
+equity dynamics, imposes every constraint at every stage plus a post-stress CET1 floor of 4.5\%,
+implements only the first quarter and re-solves each quarter. It is solved in lexicographic
+phases so that any shortfall is reported rather than hidden; the last phase, minimising a
+regulatory shortfall, was never needed.
+
+\begin{table}[t]
+\centering\small
+\caption{C2 constraints, imposed at every planned stage.}
+\label{tab:constraints}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}Xl@{}}
+\toprule
+Constraint & Type \\
+\midrule
+Pool identity; trade accounting; $e_i\le x_i$ & accounting \\
+$b+k\le$ lendable loans $+\sum_i(1-h^{repo}_i)e_i$ & collateral \\
+LCR $\ge 100\%$, Level 2 $\le 40\%$ of HQLA & Layer 2, hard \\
+$S(s)-D(s)\ge C_{\min}$ for 5 fan scenarios and 6 IRRBB shocks & Layer 1, hard \\
+Node margins $\ge0$ at days 1, 7, 30; line $k$ counts from day 30 & Layer 1, hard \\
+Reserves $\ge 3.6\%$ of deposits & operating cash floor, hard \\
+After-tax loss in worst IRRBB shock $\le$ USB's own exposure; post-stress CET1 $\ge 4.5\%$ & Layer 3 \\
+Turnover $\le25\%$ per quarter; swaps $\le 50\%$ of 5y notes plus MBS & operational \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Execution}
+
+The trade ticket is the difference between C2's target and the current book. Inside the
+quarter we assume every outflow arrives before any inflow. If cash would turn negative, the
+treasury draws, in order, the committed line (same day), T-bills (T+1), repo or FHLB borrowing
+within collateral (same day), 2-year then 5-year notes (T+1), and agency MBS (about a month).
+Anything still missing is reported as unresolved.
+
+\subsection{Inference}
+
+Differences in cumulative P\&L and in quarterly P\&L volatility between strategies are assessed
+with a moving-block bootstrap over quarters \citep{kunsch1989}, block length 2, 5,000 draws; we
+report 90\% intervals.
+
+\section{Results}
+
+\subsection{Forecasting}
+
+No rate model beats the forward curve (Table~\ref{tab:f1}). At a 3-month horizon the forward
+curve's RMSE is 41.6bp against 42.2bp for no change; the Diebold--Mariano statistic of the
+difference is $-0.38$. The real-time weight on VAR's level forecast is 0 in every quarter, so the
+level forecast is no change; VAR tilts only the slope (average weight 0.09, 0.49 and 0.55 in the
+three periods). F1 is therefore used to size the scenario fan, not to bet on rates.
+
+\begin{table}[t]
+\centering\small
+\caption{F1 accuracy: RMSE (bp) averaged over the 3m, 2y, 5y and 10y yields.}
+\label{tab:f1}
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+ & RW & FWD & VAR & XGB & DM $t$, FWD vs RW \\
+\midrule
+1 month, 2010--2025 & 23.0 & 23.1 & 23.7 & 29.1 & 0.24 \\
+3 months, 2010--2025 & 42.2 & 41.6 & 42.7 & 50.2 & $-0.38$ \\
+3 months, 2026 (Test B) & 35.3 & 34.0 & 42.3 & 43.4 & -- \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+USB's own deposit history, about 80 quarterly growth observations without a run, understates
+its tail. Over 2015--25 its empirical 5\% quantile is breached in 11.4\% of quarters against a
+5\% target; the peer-trained F2 is breached in 2.3\%. For 2022Q4 (realised $-4.08\%$) own history
+gave $-1.54\%$ and F2 $-3.93\%$; for 2023Q1, $-1.44\%$ and $-4.71\%$. The cost is a slightly higher
+pinball loss in calm quarters (0.27 against 0.21 at the 5\% quantile).
+
+\subsection{Main comparison with USB}
+
+Table~\ref{tab:main} gives the main results. In Test~A the model's quarterly P\&L volatility is
+lower than both benchmarks, and the 90\% intervals of the differences exclude zero:
+$-0.88$ $[-1.31,-0.27]$ against M0 and $-0.73$ $[-1.08,-0.26]$ against M0-H. Its worst quarter is
+$-6.09$ against $-10.12$, and its worst modelled CET1 loss is 213bp against 468bp. In Validation
+the volatility difference against M0-H is $+0.01$ $[-0.11,0.15]$: once USB's hedges are counted,
+the two books carry the same risk (net duration 2.04 years for the model, 2.07 for M0-H).
+Cumulative P\&L is higher in every window, but the intervals include zero ($+5.83$
+$[-6.70,17.96]$ in Test~A, $+1.22$ $[-2.00,4.07]$ in Validation, both against M0). We claim no
+return advantage.
+
+\begin{table}[t]
+\centering\small
+\begin{threeparttable}
+\caption{Model against USB's reported book (M0) and that book with its disclosed swaps (M0-H), \$bn.}
+\label{tab:main}
+\begin{tabular}{@{}lrrrrrrrrr@{}}
+\toprule
+ & \multicolumn{3}{c}{Test A 2015--22} & \multicolumn{3}{c}{Validation 2022--25} & \multicolumn{3}{c}{Test B 2025--26} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}\cmidrule(l){8-10}
+ & Model & M0 & M0-H & Model & M0 & M0-H & Model & M0 & M0-H \\
+\midrule
+Cumulative P\&L & 3.83 & $-2.00$ & $-0.26$ & 22.56 & 21.34 & 21.32 & 2.65 & $-0.15$ & 1.26 \\
+P\&L volatility & 1.83 & 2.70 & 2.55 & 1.36 & 1.80 & 1.35 & 0.64 & 1.08 & 0.72 \\
+Worst quarter & $-6.09$ & $-10.12$ & $-9.31$ & $-0.19$ & $-1.58$ & $-0.47$ & 0.51 & $-1.27$ & $-0.35$ \\
+Max CET1 hit, bp & 213 & 468 & 453 & 169 & 212 & 169 & 204 & 206 & 171 \\
+Average LCR, \% & 132 & 133 & 133 & 106 & 125 & 126 & 105 & 111 & 112 \\
+\bottomrule
+\end{tabular}
+\begin{tablenotes}\footnotesize
+\item Pre-tax pool P\&L. CET1 hit: after-tax loss in the worst of six IRRBB shocks plus a 54bp MBS
+spread shock. LCR: our proxy for all strategies. Test B has three quarters and is descriptive.
+\end{tablenotes}
+\end{threeparttable}
+\end{table}
+
+The difference comes from rising-rate quarters. Splitting Test~A by the quarterly change in the
+5-year yield ($\pm$25bp), the model gains \$11.0bn over USB in 10 rising quarters, $-0.1$bn in
+14 flat quarters and $-5.1$bn in 6 falling quarters. The two largest single-quarter differences
+are the turns: $+4.0$bn when hikes began in 2022Q1 (model $-6.1$, USB $-10.1$) and $-4.1$bn when
+rates were cut in 2020Q1. This is positioning, not forecasting skill: a shorter net duration,
+2.5 years against 3.9 for M0-H in Test~A, gains when rates rise and gives some back when they fall.
+
+\subsection{Portfolio composition and liquidity}
+
+The model earns MBS carry and swaps away much of its rate risk (Table~\ref{tab:comp}). In
+Validation it holds \$77bn of agency MBS against USB's \$53bn and \$39bn of pay-fixed swaps against
+USB's disclosed \$21bn, keeps less cash and bills (\$47bn against \$60bn) and borrows less (\$8bn
+against \$19bn).
+
+\begin{table}[t]
+\centering\small
+\caption{Average holdings (\$bn) and net duration (years).}
+\label{tab:comp}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+ & \multicolumn{2}{c}{Test A 2015--22} & \multicolumn{2}{c}{Validation 2022--25} \\
+\cmidrule(lr){2-3}\cmidrule(l){4-5}
+ & USB & Model & USB & Model \\
+\midrule
+Agency MBS & 69.5 & 77.1 & 52.7 & 76.9 \\
+Pay-fixed swaps (notional)\textsuperscript{a} & 2.2 & 34.2 & 21.3 & 38.9 \\
+Cash and T-bills & 27.6 & 38.7 & 60.1 & 46.8 \\
+Secured borrowing & 10.1 & 14.3 & 19.2 & 7.9 \\
+Net duration\textsuperscript{a} & 3.88 & 2.49 & 2.07 & 2.04 \\
+\bottomrule
+\end{tabular}
+
+\smallskip\footnotesize\textsuperscript{a}\,USB's swaps and net duration include its disclosed hedges (M0-H).
+\end{table}
+
+The model spends liquidity headroom, not capital. Its lowest LCR is 100\% in every window: the
+floor binds but is never breached. Our LCR proxy for USB runs above USB's published figure (125\%
+against 112\% in Validation, 111\% against 107\% in Test~B), because it counts the bank's own
+liquid assets against the group's outflow rates at quarter-end, so the model is compared with the
+proxy on one basis. A management buffer is cheap: forcing the LCR to 110\% gives cumulative
+P\&L 4.00 / 22.53 / 2.64 across the three windows, and 120\% gives 3.98 / 22.47 / 2.61, against
+3.83 / 22.56 / 2.65 at 100\%. The 90-day survival margin on a common yardstick (USB's worst
+realised outflow applied to every strategy) is positive in every quarter; its minimum is
+\$22.5bn in Test~A.
+
+Payment nodes close a timing gap that the 90-day test alone hides. On the common yardstick in
+Test~A, the model without nodes has a worst day-7 margin of $-\$10.3$bn, because most of its
+liquidity sat in MBS, which take about a month to become cash; the main model's worst day-7
+margin is $-\$0.4$bn and USB's $-\$1.1$bn. (The yardstick is harsher than the model's own F2 quantile
+in some quarters, so a negative yardstick margin is not a breach of the model's constraint.)
+
+\subsection{Execution}
+
+The 2026Q3 ticket, from USB's actual book, sells \$21.1bn of reserves to buy \$19.9bn of 2-year
+notes, repays \$1.2bn of borrowing and enters \$8.5bn of pay-fixed swaps. Over the back-test the
+funding ladder is needed in 1 of 30 quarters in Test~A (\$8.5bn raised, \$20mn cost) and in none
+of the later quarters; no shortfall is ever left unresolved, including when repo markets are
+assumed shut and every forced sale pays the full fire-sale discount. Before the reserve floor and
+the day-30 rule for the line were added, the plan could hold zero reserves and execution was
+needed in 6, 4 and 1 quarters; adding them moved Test~A cumulative P\&L from 3.79 to 3.83 and left
+volatility unchanged.
+
+\subsection{Robustness}
+\label{sec:robust}
+
+The Test~A volatility reduction against M0 survives 18 checks on the single-period strategy,
+including no F1 shrinkage, MBS duration $\times1.25$, a 100bp spread shock, scarce collateral,
+trading cost $\times3$, a full fire-sale discount with repo shut, pre-2022 LCR rates scaled by 0.8
+or 1.2, a two-quarter LCR disclosure lag, and no swaps. Every difference stays below zero
+(range $-2.00$ to $-0.71$, base $-0.93$). For the multi-period strategy, a planning horizon of one
+quarter reproduces the single-period result (Test~A 4.28) and eight quarters give almost the
+same result as four (Validation 22.49 against 22.56). Planning adds \$0.1--5.3mn per quarter on
+average across windows; its value is a path-wise check and a forward view, not return.
+
+\subsection{Bond dedication and immunization}
+
+We solve the same problem with two classical targets (Table~\ref{tab:dedimm}). Dedication (DED)
+pays the stressed outflow from cash and bills in hand; immunization (IMM) sets net duration to
+zero. Dedication gives about the same return with 1.5 to 1.9 times the survival margin, at the
+cost of \$12--28bn more secured borrowing to keep MBS carry; we adopt its time structure as the
+payment-node layer. Immunization nearly removes rate risk (CET1 hit 11bp in Test~A) but gives up
+\$4.7bn ($-21\%$) of carry in Validation, when rates fell or held. Immunizing the securities book
+alone does not immunize the bank, because deposits carry their own duration, which we do not
+model.
+
+\begin{table}[t]
+\centering\small
+\caption{Main model against bond dedication (DED) and immunization (IMM), \$bn.}
+\label{tab:dedimm}
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+ & Main & DED & IMM \\
+\midrule
+Cum.\ P\&L / volatility, Test A & 3.83 / 1.83 & 4.50 / 1.76 & 5.93 / 0.17 \\
+Cum.\ P\&L / volatility, Validation & 22.56 / 1.36 & 22.44 / 1.36 & 17.91 / 0.34 \\
+Cum.\ P\&L / volatility, Test B & 2.65 / 0.64 & 2.62 / 0.63 & 3.39 / 0.06 \\
+Min survival margin (A / Val.\ / B) & 22.5 / 37.3 / 39.4 & 42.5 / 54.8 / 61.4 & 27.2 / 18.6 / 54.7 \\
+Max CET1 hit, Test A, bp & 213 & 213 & 11 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Decision value of machine learning}
+
+Holding C1 and C2 fixed, we swap only the forecasts. Changing the F1 centre moves the book (on
+average \$15.3bn, \$34.0bn and \$7.1bn per quarter for the forward curve in the three windows) but
+not the outcome: every centre is within about \$0.6bn of cumulative P\&L. With the forward curve as
+centre, cumulative P\&L differs from the VAR centre by $-0.15$ $[-1.47,0.46]$ in Test~A and
+volatility by $-0.03$ $[-0.05,0.00]$. Under the main parameters the LCR binds and the 90-day
+survival constraint never does, so the three F2 models give identical decisions. When collateral
+is scarce (lendable loans 10\%, survival floor 5\% of deposits), F2 decides whether the bank passes
+its own stress test in Validation: own history leaves a common-yardstick margin of $-\$4.7$bn, the
+peer XGB model $+\$2.2$bn, and the linear model $+\$8.5$bn at a cost of \$0.8bn of P\&L (22.33 against
+23.16) and one breach of its own hard constraint. The value of machine learning here is insurance
+in the states where liquidity is scarce, not return.
+
+\subsection{Case study: the 2026 energy shock}
+
+Brent rose from \$63 in December 2025 to \$117 in April 2026 and \$124 in October; CPI inflation
+rose from 2.4\% to 4.2\% and the 2-year yield by about 130bp (Figure~\ref{fig:energy}). The models
+were frozen at the end of 2025Q4. Over the three outcome quarters 2026Q1--Q3 the model earned
+$+0.51$, $+1.62$ and $+0.52$ (total $+2.65$); USB's book earned $+0.34$, $+0.78$ and $-1.27$ ($-0.15$),
+and with its swaps $+0.55$, $+1.07$ and $-0.35$ ($+1.26$). The model's MBS carry was hedged (swap
+notional rose from \$23bn to \$51bn), so its 2026Q3 market-value loss was \$1.10bn against \$2.75bn
+for USB's book. F2's 5\% deposit quantile for 2026Q4 deepened from $-2.49\%$ with no rate change to
+$-3.00\%$ under the realised move; own history stayed at $-1.65\%$. With three quarters this case is
+descriptive.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/fig_energy_case.png}
+\caption{The 2026 energy shock: Brent, Treasury yields and realised quarterly pool P\&L in Test~B.}
+\label{fig:energy}
+\end{figure}
+
+\subsection{Forward test}
+
+The 2026Q3 decision was recorded before its outcome existed (Table~\ref{tab:forward}). The
+liquidity fixes described above left the implemented decision unchanged to every digit. The
+outcome requires USB's 2026Q4 Call Report, expected around the end of January 2027.
+
+\begin{table}[t]
+\centering\small
+\caption{Recorded 2026Q3 decision, \$bn.}
+\label{tab:forward}
+\begin{tabular}{@{}lrrrrrrr@{}}
+\toprule
+ & Reserves & 2y & 5y & MBS & Borrowing & Swaps & LCR \\
+\midrule
+USB actual (M0) & 48.8 & 7.5 & 15.0 & 57.1 & 8.3 & 0.0 & -- \\
+Model & 27.7 & 27.4 & 15.0 & 57.1 & 7.1 & 8.5 & 1.00 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Discussion and limitations}
+
+The robust result is about risk, not return: in 2015--22 the model's P\&L is less volatile than
+USB's book, with or without USB's disclosed hedges, and its capital exposure to rate shocks is less
+than half. The mechanism is hedged carry, more agency MBS with pay-fixed swaps, giving a shorter
+net duration. The optimiser recommended this kind of position from the start; USB's filings show
+it from 2021. After 2022 the two books carry the same risk.
+
+Several limitations bound these conclusions.
+\begin{itemize}
+\item Every historical window was seen before the final design, so all back-test results are post
+  hoc; only the forward test is clean, and it is a single quarter.
+\item Rates rose on net over the sample, which favours a shorter book. Had rates fallen steadily,
+  the return comparison would probably reverse; the volatility and capital results would remain.
+\item There is no deposit-duration model, so immunization covers only the securities book.
+\item The payment-node shares (20/40/70\%) and days-to-cash are assumptions.
+\item LCR outflow ratios before 2022Q3 are held at their 2022Q3 values, a parameter look-ahead
+  whose sensitivity is tested.
+\item The ledger has no hedge accounting and no AFS-to-HTM transfers; the USB benchmark is USB's
+  book run through our pricing, not USB's own reported results.
+\item Data are quarterly, so intra-quarter timing is a modelled path, not observed.
+\end{itemize}
+
+\section{Conclusion}
+
+A forecast-driven ALM system with hard cash-flow, LCR and capital layers would have run USB's
+liquidity pool with lower volatility and less capital at risk than the bank's reported book in
+2015--22, at a similar, statistically indistinguishable return. Its value lies in positioning and
+in an explicit map from each risk to the resource that covers it, not in forecasting: no rate
+model beats the forward curve, and machine learning pays off as insurance when collateral is
+scarce. The 2026Q3 forward test will provide the first clean evidence.
+
+\section*{Data and code availability}
+All data are public. Code, results and tests are in the project repository (\texttt{src/},
+\texttt{results/}, \texttt{tests/}); \texttt{python src/rerun\_all.py} reproduces every result in
+Section~5 from the forecasts.
+
+\section*{Use of AI tools}
+AI coding and writing assistants were used to write code and draft text. The authors checked the
+results and are responsible for the content.
+
+\bibliographystyle{plainnat}
+\bibliography{references}
+
+\appendix
+\section{USB's reported book against the model}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\linewidth]{figures/fig_usb_vs_model.png}
+\caption{Book composition (\$bn), net duration (years) and model-minus-USB P\&L (\$bn), 2015Q1--2026Q2.}
+\end{figure}
+
+\end{document}

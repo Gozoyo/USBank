@@ -144,11 +144,11 @@ added to it.
 3. **What a scenario set needs is a joint error distribution, not a point.** The forward curve
    gives a single path. VAR gives a model whose shrunk errors are measured in real time, and
    those errors set the width of the fan. Using the forward curve as the centre is exactly our
-   variant FWD-XGB. Its decisions differ: on average $10–30bn of the pool is reallocated. Its
+   variant FWD-XGB. Its decisions differ: on average $7–34bn of the pool is reallocated (§11). Its
    outcomes do not differ significantly:
-   - cumulative P&L is +0.01bn vs the main single-period model in Test A, with 90% CI
-     [−1.41, +0.66];
-   - volatility is −0.04bn, with CI [−0.07, 0.00];
+   - cumulative P&L is −0.15bn vs the main single-period model in Test A, with 90% CI
+     [−1.47, +0.46];
+   - volatility is −0.03bn, with CI [−0.05, 0.00];
    - see §11.
 4. **The main specification was frozen before Test B and pre-registered for the forward test.**
    Swapping to FWD now, after seeing that it did marginally better on Test B, would be a design
@@ -480,12 +480,12 @@ Robustness: 18 checks; the Test A risk result survives all of them (detailed dec
 | Min survival margin, $bn (Test A / Val. / Test B) | **42.5 / 54.8 / 61.4** | 27.2 / 18.6 / 54.7 | 22.5 / 37.3 / 39.4 |
 | Execution needed | none | none | 1 / 0 / 0 quarters |
 | Max CET1 hit, bp | 213 | **11** | 213 |
-| Cost | $12–33bn more borrowing to keep MBS carry | gives up $4.7bn (−21%) of carry when rates fall or hold | – |
+| Cost | $12–28bn more borrowing to keep MBS carry | gives up $4.7bn (−21%) of carry when rates fall or hold | – |
 
 **Reading.**
 
 - **Dedication is a liquidity tool.** It buys timing safety cheaply: about the same P&L, and
-  survival margins two to three times larger. We adopt its time structure as the payment-node
+  survival margins 1.5 to 1.9 times larger. We adopt its time structure as the payment-node
   layer of C2.
 - **Immunization is an interest-rate tool.** It wins when rates rise (2015–22) and loses carry
   otherwise.
