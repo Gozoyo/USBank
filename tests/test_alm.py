@@ -282,6 +282,91 @@ def test_committed_line_counts_only_from_day_30():
                 assert own >= PARAMS["c_min_dep"] * i["dep"] - 1e-6, (n, s, own)
 
 
+def test_mp_shadow_prices_match_finite_differences():
+    """Review item 7: the multi-period engine reports shadow prices. A shadow is the gain in the
+    H-quarter planned return ($mn) from relaxing one limit by one natural unit at every stage."""
+    inp = mp_toy(exp_dy=np.array([0, -0.01, -0.01, -0.01, -0.01]))             # rally: wants duration
+    sol = solve_mp(inp)
+    att = sol["attrib"]
+    assert set(att) >= {"lcr", "survival", "cet1", "capital", "collateral", "turnover", "hedge", "cash_floor"}
+    for a in att.values():
+        assert a["slack"] > -1e-6 and a["shadow"] > -1e-6
+    lcr_inp = mp_toy(nco=105.0)                                                  # LCR binds here
+    assert solve_mp(lcr_inp)["attrib"]["lcr"]["binding"] and att["cet1"]["binding"]
+    # small steps: a dual is a local derivative, so a large step can cross an LP breakpoint
+    for key, param, step, case in [("cet1", "cet1_hit_cap", 0.00001, inp), ("lcr", "lcr_min", -0.001, lcr_inp)]:
+        sol = solve_mp(case)
+        old = PARAMS[param]
+        PARAMS[param] = old + step                                               # relax by one unit
+        try:
+            relaxed = solve_mp(case)
+        finally:
+            PARAMS[param] = old
+        unit = 0.001 if key == "cet1" else 0.10                                 # 10bp cap, 10pp LCR
+        fd = 1e3 * (relaxed["plan_value"] - sol["plan_value"]) * unit / abs(step)
+        shadow = sol["attrib"][key]["shadow"]
+        assert shadow > 1.0 and abs(fd - shadow) < 1e-3 * abs(fd), (key, fd, shadow)
+
+
+# ---------------------------------------------------------------- review items 6 and 14
+import review_checks as rc  # noqa: E402
+
+
+def test_reg_cet1_rebuild_matches_ledger():
+    """Item 6: CET1 rebuilt from logged earnings equals the ledger's own CET1 at the next decision."""
+    d = rc.log("oos")
+    P = rc.reg_cet1_paths(d, rc.usb_cet1())
+    for m in [rc.MAIN, "M0-H", "DED"]:
+        g = P[P["strategy"] == m].reset_index(drop=True)
+        nxt = d[d["strategy"] == m]["cet1_dec_bn"].values[1:]
+        assert np.allclose(g["cet1_bn"].values[:-1], nxt, atol=1e-9), m
+        assert np.allclose(g["pct_designated"], d[d["strategy"] == m]["cet1_ex_aoci_pct"], atol=1e-12)
+
+
+def test_reg_cet1_undesignated_adds_after_tax_swap_marks():
+    """Item 6: undesignated swaps put their after-tax mark-to-market into CET1; designated ones,
+    if fully effective, do not. Ineffectiveness within 80-125% moves CET1 by -25%..+20% of the mark."""
+    d = pd.DataFrame({"qtr": ["2015Q1", "2015Q2"] * 2, "strategy": ["M0"] * 2 + ["X"] * 2,
+                      "nii": [1.0, 1.0, 1.2, 0.8], "realised_gain": 0.0, "tc": 0.0, "exec_cost": 0.0,
+                      "flow_swap_margin": [0.0, 0.0, 2.0, -1.0], "cet1_ex_aoci_pct": [10.0, 10.0, 0, 0]})
+    cet1 = pd.Series({"2015Q2": 50.0, "2015Q3": 51.0})
+    d.loc[d["strategy"] == "X", "cet1_ex_aoci_pct"] = 100 * (np.array([50.0, 51.0]) + .79 * np.array([.2, 0.0])) / 500
+    P = rc.reg_cet1_paths(d, cet1, tax=0.21).set_index(["strategy", "qtr"])
+    x = P.loc["X"]
+    assert np.allclose(x["rwa"], 500.0)
+    assert np.allclose(x["pct_undesignated"] - x["pct_designated"], 100 * .79 * np.array([2.0, 1.0]) / 500)
+    assert np.allclose(x["pct_ineff_lo"] - x["pct_designated"], -0.25 * (x["pct_undesignated"] - x["pct_designated"]))
+    assert np.allclose(x["pct_ineff_hi"] - x["pct_designated"], 0.20 * (x["pct_undesignated"] - x["pct_designated"]))
+    m0 = P.loc["M0"]
+    assert np.allclose(m0["pct_undesignated"], m0["pct_designated"])
+
+
+def test_reg_cet1_table_usb_book_is_its_reported_ratio():
+    """Item 6: in the summary, USB's book (M0) has no swaps, so every treatment gives its own path
+    and a zero gap; the model rows carry the gap to M0."""
+    T = rc.reg_cet1_table()
+    m0 = T[T["strategy"] == "M0"]
+    assert np.allclose(m0[["gap_min_pp", "gap_max_pp", "gap_sd_change_pp"]], 0.0)
+    assert set(T["treatment"]) == {"designated", "undesignated", "designated, 80% effective", "designated, 125% effective"}
+    assert len(T) == 3 * 3 * 4
+    # bound on the designated approximation: after-tax realised gains, summed in absolute value
+    assert (T["realised_abs_pp"] >= 0).all() and T["realised_abs_pp"].notna().all()
+
+
+def test_mp_robustness_base_row_matches_main_results():
+    """Item 14: the robustness table reads the multi-period main model from every tagged run."""
+    R = rc.mp_robustness()
+    assert len(R) == 3 * len(rc.ROBUST_CHECKS)
+    base = R[(R["check"] == "base") & (R["window"] == "Test A")].iloc[0]
+    s = pd.read_csv(rc.RES / "bt_summary_oos.csv").set_index("strategy")
+    assert np.isclose(base["main_cum_pnl"], s.loc[rc.MAIN, "cum_pnl_bn"])
+    assert np.isclose(base["main_vol"], s.loc[rc.MAIN, "pnl_vol_bn"])
+    assert np.isclose(base["vol_vs_M0H"], s.loc[rc.MAIN, "pnl_vol_bn"] - s.loc["M0-H", "pnl_vol_bn"])
+    assert base["cet1_binding_q"] == 30                       # at the limit in every Test A quarter
+    val = R[(R["check"] == "base") & (R["window"] == "Validation")].iloc[0]
+    assert val["cet1_binding_q"] == 12                        # one Validation quarter sits below it
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

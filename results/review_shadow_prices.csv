@@ -1,0 +1,25 @@
+window,constraint,avg_shadow_mn,binding_quarters,quarters
+Test A,cet1,62.719646899092616,30,30
+Test A,hedge,3.924965298867186,15,30
+Test A,survival,2.9546169519197476,17,30
+Test A,lcr,0.23840936849078045,2,30
+Test A,turnover,1.2758172011333566,6,30
+Test A,cash_floor,0.06840789974744184,5,30
+Test A,capital,0.0,0,30
+Test A,collateral,0.0,0,30
+Validation,cet1,66.52089239453707,12,13
+Validation,hedge,15.173875824713488,13,13
+Validation,survival,0.0,0,13
+Validation,lcr,3.020734365001059,4,13
+Validation,turnover,0.7738128887859952,4,13
+Validation,cash_floor,0.20069895192636503,5,13
+Validation,capital,0.0,0,13
+Validation,collateral,0.0,0,13
+Test B,cet1,71.0849561164547,3,3
+Test B,hedge,6.223371615475739,2,3
+Test B,survival,11.724584746371795,2,3
+Test B,lcr,2.8492684766473766,1,3
+Test B,turnover,0.8417370211987015,1,3
+Test B,cash_floor,0.059349606317941665,1,3
+Test B,capital,0.0,0,3
+Test B,collateral,0.0,0,3

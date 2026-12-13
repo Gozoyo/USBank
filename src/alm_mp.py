@@ -95,6 +95,10 @@ def solve_mp(inp: dict) -> dict:
         c[at(tau, "s_trade")] = c[at(tau, "s_cet1")] = P["pen_soft"]
 
     Aeq, beq, Aub, bub = [], [], [], []
+    tags = []                                     # constraint name of each A_ub row
+
+    def add(r, rhs, name):
+        Aub.append(r); bub.append(rhs); tags.append(name)
     nf = inp["pool_fixed"] - inp["eq"]
     shocks = irrbb_scenarios()
     lrows = price_loss(stressed(shocks))
@@ -115,21 +119,21 @@ def solve_mp(inp: dict) -> dict:
 
         for j in range(ns):                                                      # e <= x
             r = np.zeros(nv); r[at(tau, "e", j)] = 1; r[at(tau, "x", 1 + j)] = -1
-            Aub.append(r); bub.append(0.0)
+            add(r, 0.0, "encumbrance")
         r = np.zeros(nv); r[at(tau, "b")] = 1; r[at(tau, "k")] = 1               # collateral
         r[at(tau, "e"):at(tau, "e") + ns] = -(1 - P["repo_haircut"][SEC])
-        Aub.append(r); bub.append(inp["lendable"])
+        add(r, inp["lendable"], "collateral")
         for w, ex in lcr_rows_coef(inp):                                         # LCR + L2 cap
             r = np.zeros(nv); r[at(tau, "x"):at(tau, "x") + 5] = -w
             r[at(tau, "e"):at(tau, "e") + ns] = w[SEC]; r[at(tau, "s_lcr")] = -1
-            Aub.append(r); bub.append(ex - P["lcr_min"] * inp["nco"])
+            add(r, ex - P["lcr_min"] * inp["nco"], "lcr")
         if "w_ref" in inp:                                                       # tracking band
             for j in range(5):
                 for sgn in (1.0, -1.0):      # sgn (x_j - w_j sum x) <= band sum x
                     r = np.zeros(nv)
                     r[at(tau, "x"):at(tau, "x") + 5] = -sgn * inp["w_ref"][j] - P["track_band"]
                     r[at(tau, "x", j)] += sgn
-                    Aub.append(r); bub.append(0.0)
+                    add(r, 0.0, "track")
         c_min = P["c_min_dep"] * inp["dep"]
         for s in range(S):                                                       # survival
             v, margin = survival_coeffs(inp["scen_dy"][s])
@@ -137,7 +141,7 @@ def solve_mp(inp: dict) -> dict:
             r[at(tau, "e"):at(tau, "e") + ns] = v[SEC] + margin[SEC]
             r[at(tau, "k")] = -1; r[at(tau, "h")] = -min(swap_value(inp["scen_dy"][s]), 0.0)
             r[at(tau, "s_surv", s)] = -1
-            Aub.append(r); bub.append(-(inp["scen_demand"][s] + c_min))
+            add(r, -(inp["scen_demand"][s] + c_min), "survival")
         if inp.get("cf_nodes", P["cf_nodes"]):                                   # payment nodes
             for n, phi in CF_NODES:
                 av = (CF_DAYS <= n).astype(float)
@@ -148,29 +152,29 @@ def solve_mp(inp: dict) -> dict:
                     r[at(tau, "k")] = -float(n >= P["k_day"])                     # line from day k_day
                     r[at(tau, "h")] = -min(swap_value(inp["scen_dy"][s]), 0.0)
                     r[at(tau, "s_surv", s)] = -1
-                    Aub.append(r); bub.append(-(phi * inp["scen_demand"][s] + c_min))
+                    add(r, -(phi * inp["scen_demand"][s] + c_min), "survival")
         r = np.zeros(nv); r[at(tau, "buy"):at(tau, "buy") + ns] = 1; r[at(tau, "s_trade")] = -1
         if tau == 0:                                                             # turnover
-            Aub.append(r); bub.append(P["max_trade"] * max(inp["x_prev"][SEC].sum(), 1.0))
+            add(r, P["max_trade"] * max(inp["x_prev"][SEC].sum(), 1.0), "turnover")
         else:
             r[at(tau - 1, "x", 1):at(tau - 1, "x", 1) + ns] = -P["max_trade"] * (1 + R[tau - 1][SEC])
-            Aub.append(r); bub.append(0.0)
+            add(r, 0.0, "turnover")
         for lrow, dyj in zip(lrows, shocks):
             sv = swap_value(dyj)
             r = np.zeros(nv)                                                     # CET1-hit cap
             r[at(tau, "x"):at(tau, "x") + 5] = (1 - P["tax"]) * lrow
             r[at(tau, "h")] = -(1 - P["tax"]) * sv; r[at(tau, "s_cet1")] = -1
-            Aub.append(r); bub.append(P["cet1_hit_cap"] * inp["rwa"])
+            add(r, P["cet1_hit_cap"] * inp["rwa"], "cet1")
             r = np.zeros(nv)                                                     # capital floor
             r[at(tau, "x"):at(tau, "x") + 5] = (1 - P["tax"]) * lrow
             r[at(tau, "x", 4)] += P["cet1_floor"] * P["rw"][4]
             r[at(tau, "h")] = -(1 - P["tax"]) * sv
             r[iE + tau] = -1; r[at(tau, "s_cap")] = -1
-            Aub.append(r); bub.append(inp["cet1"] - inp["eq"]
-                                      - P["cet1_floor"] * (inp["rwa"] - P["rw"][4] * inp["mbs_ref"]))
+            add(r, inp["cet1"] - inp["eq"]
+                                      - P["cet1_floor"] * (inp["rwa"] - P["rw"][4] * inp["mbs_ref"]), "capital")
         r = np.zeros(nv); r[at(tau, "h")] = 1                                      # hedge
         r[at(tau, "x", 3)] = r[at(tau, "x", 4)] = -P["swap_max_share"]
-        Aub.append(r); bub.append(0.0)
+        add(r, 0.0, "hedge")
 
     A_ub, b_ub, A_eq, b_eq = map(np.array, (Aub, bub, Aeq, beq))
     soft = [at(tau, n) for tau in range(H) for n in ("s_trade", "s_cet1")]
@@ -213,4 +217,45 @@ def solve_mp(inp: dict) -> dict:
             "slack": {"lcr": float(g("s_lcr")[0]), "survival": float(g("s_surv", 0, S).max()),
                       "trade": float(g("s_trade")[0]), "cet1": float(g("s_cet1")[0]),
                       "capital": float(g("s_cap")[0])},
-            "attrib": {}}
+            "attrib": mp_attribution(res, A_ub, b_ub, tags, inp, z, at(0, "x"))}
+
+
+def mp_attribution(res, A_ub, b_ub, tags, inp, z, i_res0) -> dict:
+    """Shadow prices of the multi-period LP, in the units of alm.attribution.
+    slack: distance to the limit in the first (implemented) quarter; shadow: gain in the H-quarter
+    planned return ($mn) from relaxing the limit by one natural unit at every stage (the dual of
+    the parameter, summed over stages); binding: slack ~ 0 and shadow > 0."""
+    P = PARAMS
+    tags = np.array(tags)
+    sl = b_ub - A_ub @ z
+    gain = -np.asarray(res.ineqlin.marginals)           # >= 0: return gained per $bn relaxed
+    H = int(P["mp_horizon"])
+
+    def g(n):                                           # (first-stage slacks, all-stage duals)
+        rows = np.flatnonzero(tags == n)
+        per = len(rows) // H
+        return sl[rows[:per]], gain[rows]
+
+    out = {}
+    s_, d_ = g("lcr")
+    out["lcr"] = {"slack": s_.min() / inp["nco"], "unit": "LCR points",
+                  "shadow": 1e3 * d_.sum() * inp["nco"] * 0.10, "shadow_unit": "$mn per +10pp LCR_min"}
+    s_, d_ = g("survival")
+    out["survival"] = {"slack": s_.min(), "unit": "$bn", "shadow": 1e3 * d_.sum() * 0.01 * inp["dep"],
+                       "shadow_unit": "$mn per +1pp deposit outflow in every scenario"}
+    s_, d_ = g("cet1")
+    out["cet1"] = {"slack": 1e4 * s_.min() / inp["rwa"], "unit": "bp of RWA",
+                   "shadow": 1e3 * d_.sum() * inp["rwa"] * 0.001, "shadow_unit": "$mn per +10bp cap"}
+    s_, d_ = g("capital")
+    out["capital"] = {"slack": s_.min(), "unit": "$bn", "shadow": 1e3 * d_.sum(),
+                      "shadow_unit": "$mn per $1bn of post-stress CET1"}
+    for n in ["collateral", "turnover", "hedge"]:
+        s_, d_ = g(n)
+        out[n] = {"slack": s_.min(), "unit": "$bn", "shadow": 1e3 * d_.sum(), "shadow_unit": "$mn per $1bn"}
+    floor = P["res_floor_dep"] * inp["dep"]
+    lo = np.asarray(res.lower.marginals)
+    out["cash_floor"] = {"slack": z[i_res0] - floor, "unit": "$bn",
+                         "shadow": 1e3 * float(lo[i_res0]), "shadow_unit": "$mn per $1bn floor, first quarter"}
+    for v in out.values():
+        v["binding"] = bool(v["slack"] < 1e-6 and v["shadow"] > 1e-6)
+    return out
