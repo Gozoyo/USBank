@@ -135,17 +135,19 @@ Test~B was seen in an earlier version. Only the forward test is clean.
 \centering\small
 \caption{Evaluation periods (decision quarters).}
 \label{tab:periods}
-\begin{tabular}{@{}llrl@{}}
+\begin{tabularx}{\linewidth}{@{}llrX@{}}
 \toprule
 Period & Quarters & $n$ & Status \\
 \midrule
-Training history & before 2015 & -- & models trained, nothing scored \\
+Warm-up & before 2015Q1 & -- & first model fits only; no ALM decisions (F1 forecasts scored from 2010) \\
 Test A & 2015Q1--2022Q2 & 30 & pre-registered in v4; post hoc for the current system \\
 Validation & 2022Q3--2025Q3 & 13 & design choices made here \\
 Test B & 2025Q4--2026Q2 & 3 & models frozen at end of 2025Q4; descriptive \\
-Forward test & 2026Q3 & 1 & decision recorded before the outcome; scored after January 2027 \\
+Forward test & 2026Q3 & 1 & recorded before the outcome; scored around end-January 2027 \\
 \bottomrule
-\end{tabular}
+\end{tabularx}
+
+\smallskip{\raggedright\footnotesize Models are refitted every quarter on an expanding window, so training continues through every period. Warm-up data: Treasury curve from 1962, peer panel from 2005Q1.\par}
 \end{table}
 
 \begin{figure}[t]

@@ -63,7 +63,7 @@ Full rules: [timeline_en.md](timeline_en.md). Figure: `results/fig_timeline.png`
 
 | Period | Decision quarters | n | Role | Status |
 |---|---|---|---|---|
-| Training history | before 2015 | – | models trained, nothing scored | – |
+| Warm-up | before 2015Q1 | – | first model fits only; no ALM decisions | F1 forecasts scored from 2010 |
 | **Test A** (back-test) | 2015Q1–2022Q2 | 30 | test | pre-registered in v4; post-hoc since v5 |
 | **Validation** | 2022Q3–2025Q3 | 13 | design choices for v5–v7 | seen |
 | **Test B** (holdout) | 2025Q4–2026Q2 | 3 | models frozen at end of 2025Q4 | seen in v3 |
