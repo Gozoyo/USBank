@@ -60,9 +60,11 @@ PARAMS = {
     "cet1_hit_cap": 0.0050,      # after-tax AOCI loss, worst IRRBB shock, <= 50bp of RWA
     "max_trade": 0.25,           # max share of securities bought per quarter (operational)
     "swap_max_share": 0.5,       # pay-fixed 5y swap notional <= share x (5y notes + MBS); 0 = off
-    "res_floor_dep": 0.0,        # operating cash floor: reserves >= share x deposits. Proposal after
+    "res_floor_dep": 0.036,      # operating cash floor: reserves >= share x deposits. Proposal after
                                  # the strict OOS (H2 failed): 0.036 = 95th pct of USB's quarterly
-                                 # net funding outflow / deposits, 2005-2014. Off in the frozen test.
+                                 # net funding outflow / deposits, 2005-2014 (no test-window data).
+                                 # Off (0) in the frozen OOS test; on by default since the reserve
+                                 # floor fix, so the optimiser can no longer plan zero reserves.
     "swap_spread": 0.0,          # 5y swap rate - 5y Treasury yield
     "mbs_spread_shock": 0.0054,  # MBS-Treasury spread widening added to every stress scenario:
                                  # 95th pct of quarterly changes 2002-2014 (before any test window)
@@ -80,6 +82,10 @@ PARAMS = {
 # of the stressed demand D(s) due by each node is front-loaded (authors' assumption: a run is
 # fastest at the start). Day 90 is the existing survival constraint.
 CF_NODES = [(1, 0.20), (7, 0.40), (30, 0.70)]          # (day, cumulative share of D(s))
+PARAMS.setdefault("k_day", 30)                        # the committed, pre-positioned line k counts
+                                                       # as cash only from this day: days 1 and 7 are
+                                                       # met by reserves and Treasuries alone (a run's
+                                                       # first week is when lines fail, SVB 2023)
 CF_DAYS = np.array([0, 1, 1, 1, 30])                   # days to cash: reserves same day; bills and
                                                        # Treasuries T+1; agency MBS via TBA ~ 1 month
 PARAMS.setdefault("cf_nodes", 0.0)                     # 1 = impose the payment nodes in C2
@@ -154,7 +160,8 @@ def cash_by_node(x, e, k, dy_s, demand, h: float = 0.0) -> dict:
     out = {}
     for n, phi in CF_NODES + [(90, 1.0)]:
         av = CF_DAYS <= n
-        out[n] = float(((x - e) * v * av).sum() - e @ margin + k + min(swap_value(dy_s), 0.0) * h
+        out[n] = float(((x - e) * v * av).sum() - e @ margin + k * (n >= PARAMS["k_day"])
+                       + min(swap_value(dy_s), 0.0) * h
                        - phi * demand)
     return out
 
@@ -246,7 +253,7 @@ def solve(inp: dict) -> dict:
                 v, margin = survival_coeffs(inp["scen_dy"][s])
                 r = row(); r[:nb] = -v * av
                 r[I["e"]:I["e"] + ns] = (v * av)[SEC] + margin[SEC]
-                r[I["k"]] = -1
+                r[I["k"]] = -float(n >= P["k_day"])                    # line from day k_day
                 r[I["h"]] = -min(swap_value(inp["scen_dy"][s]), 0.0)
                 r[I["s_surv"] + s] = -1
                 Aub.append(r); bub.append(-(phi * inp["scen_demand"][s] + c_min)); names.append("cashflow")
