@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PY = sys.executable
 WINDOWS = ["oos", "dev", "holdout"]
 POST = ["bt_robustness.py dev", "bt_robustness.py oos", "bt_figure.py", "compare_usb.py", "usb_vs_model.py",
-        "v5_experiments.py", "v6_experiments.py", "ml_value.py", "energy_case.py"]
+        "v5_experiments.py", "v6_experiments.py", "ml_value.py", "energy_case.py", "review_checks.py"]
 
 
 def sh(cmd: str) -> None:
@@ -35,7 +35,7 @@ def tagged_runs() -> list[str]:
     """Every results/runs/bt_log_<window>_<tag>.csv -> 'backtest.py <window> k=v ...'."""
     out = []
     for f in sorted((ROOT / "results" / "runs").glob("bt_log_*.csv")):
-        m = re.match(r"bt_log_(oos|dev|holdout)_(.+)\.csv$", f.name)
+        m = re.match(r"bt_log_(oos|dev|holdout|forward)_(.+)\.csv$", f.name)
         if not m or m.group(2).startswith("mlv"):
             continue
         pairs = re.findall(r"([a-z_]+?)(-?\d+(?:\.\d+)?)(?:_|$)", m.group(2))
