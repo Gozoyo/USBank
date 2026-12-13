@@ -744,7 +744,7 @@ chart(s, XL_CHART_TYPE.COLUMN_CLUSTERED, [w for w, _ in W3],
 for i, (big, lab, hi) in enumerate([("100%", "lowest LCR, every window: the floor binds, never breached", True),
                                     ("≤ $0.09bn", "cost of a 110% or 120% buffer, per window", False),
                                     (f"${D['dedimm']['oos'][MAIN]['surv']:.0f}bn", "lowest 90-day stress margin, 2015–22 (Layer 1, all quarters positive)", False),
-                                    ("112% · 107%", "USB's published LCR, 2022–25 and 2025–26 (our estimate 125% · 110%)", False)]):
+                                    ("112% · 107%", "USB's published LCR, 2022–25 and 2025–26 (our estimate 125% · 111%)", False)]):
     y = 1.95 + i * 1.18
     rect(s, 7.1, y, 5.65, 1.05, fill=HILITE if hi else CARD); rect(s, 7.1, y, 0.07, 1.05, fill=TEAL if hi else NAVY)
     text(s, big, 7.35, y + 0.08, 5.2, 0.45, size=22, bold=True, color=TEAL if hi else NAVY)
@@ -790,7 +790,7 @@ ser = ch.plots[0].series[0]
 pt = ser.points[0]; pt.format.fill.solid(); pt.format.fill.fore_color.rgb = RED
 dpt = ser._element.get_or_add_dPt_for_point(0)
 inv = etree.Element(qn("c:invertIfNegative")); inv.set("val", "0"); dpt.find(qn("c:idx")).addnext(inv)
-foot(s, "Peer linear has the widest margin but breaches the 90-day test once and earns less (22.33 vs 23.20, $bn); XGBoost is the main choice.")
+foot(s, "Peer linear has the widest margin but breaches the 90-day test once and earns less (22.33 vs 23.16, $bn); XGBoost is the main choice.")
 NEW["ml"] = s
 
 
@@ -844,6 +844,8 @@ for sh in S26.shapes:
         t = sh.table
         t.cell(1, 3).text_frame.paragraphs[0].runs[0].text = f"{m_dev[MAIN]['avg_lcr']:.0%}"
         t.cell(2, 3).text_frame.paragraphs[0].runs[0].text = f"{m_ho[MAIN]['avg_lcr']:.0%}"
+        t.cell(1, 2).text_frame.paragraphs[0].runs[0].text = f"{m_dev['M0']['avg_lcr']:.0%}"
+        t.cell(2, 2).text_frame.paragraphs[0].runs[0].text = f"{m_ho['M0']['avg_lcr']:.0%}"
 set_text(S26, "our LCR proxy, without the Level 2 cap", "our LCR proxy (model with the Level 2 cap)")
 # takeaway kicker unchanged; section kickers on kept slides
 set_text(ORIG[5], "~60 quarters", "~80 quarters")
