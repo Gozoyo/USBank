@@ -1,6 +1,6 @@
 # A Forecast-Driven Liquidity ALM System for U.S. Bancorp — Final Report (v8.1)
 
-MATH 583 · Fall 2026 · Code: `src/` · Results: `results/` · Slides: `deck/USB_ALM_deck.pptx`
+MATH 583 · Fall 2026 · Code: `src/` · Results: `results/` · Slides: `deck/USB_ALM_team_deck_v8.pptx` (team deck) · `deck/USB_ALM_deck.pptx` (detailed deck)
 
 **What the system does.** It decides, each quarter, how U.S. Bank N.A. (USBNA) should hold
 its liquidity pool. The pool is reserves, T-bills, 2y and 5y notes and agency MBS, plus secured
@@ -322,7 +322,7 @@ with $RWA_{t+1}=RWA^{USB}_{t+1}+0.20\,(x^{mbs}-x^{mbs,USB})$.
 $$\textstyle\sum_i x_{i,t+1}-b_{t+1}=NF_{t+1}+E_{t+1}.$$
 
 **Validation.** Run on USB's own book (strategy M0), the ledger reproduces USB's reported
-AFS AOCI path in the quarters when USB did not hedge (slide 9; `compare_usb_aoci.csv`).
+AFS AOCI path in the quarters when USB did not hedge (detailed deck, slide 11; `compare_usb_aoci.csv`).
 
 ---
 
@@ -454,12 +454,17 @@ cash and borrows less.
 
 | | Test A | Validation | Test B |
 |---|---|---|---|
-| USB | 133% | 125% | 112% |
+| USB, published | not disclosed | 112% | 107% |
+| USB, our estimate | 133% | 125% | 111% |
 | Model | 132% | 106% | 105% |
 
 The model spends liquidity headroom down to the regulatory floor. It does not spend capital.
+Our estimate for USB runs above USB's published LCR (+13pp in Validation, +4pp in Test B): it
+counts the bank's own liquid assets against the group's outflow rates and uses quarter-end
+rather than daily-average balances. Model and estimate are therefore compared on one basis;
+statements about USB's actual LCR use the published figure (team deck, appendix A7).
 
-Robustness: 19 checks; the Test A risk result survives all of them (slide 17;
+Robustness: 18 checks; the Test A risk result survives all of them (detailed deck, slide 21;
 `results/v5_robustness.csv`).
 
 ---
@@ -522,7 +527,7 @@ Average allocation distance from the main inputs (VAR centre, XGB tail), $bn:
    - the USB-own-history tail produces a survival margin of **−$4.7bn** on the common
      yardstick, because it underestimated the outflow;
    - the peer XGB tail keeps **+$2.2bn**;
-   - the linear tail is more conservative (+$8.5bn), but costs $0.9bn of P&L and once hits its
+   - the linear tail is more conservative (+$8.5bn), but costs $0.8bn of P&L (22.33 vs 23.16) and once hits its
      own hard constraint.
 4. **Conclusion.** ML's value here is **insurance**: a better-calibrated tail in the states
    where liquidity is scarce. It does not add return. A deck claim of the form "ML improves

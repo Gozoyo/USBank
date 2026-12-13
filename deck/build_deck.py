@@ -666,7 +666,7 @@ s = slide("Machine learning buys insurance, not return",
           notes=("Base setting: the LCR binds and the 90-day survival constraint never does, so the three F2 models give "
                  "identical decisions (removing the LCR does not change that). Scarce setting: lendable loans 10%, survival "
                  "floor 5% of deposits. There USB's own history under-reserves and fails the common stress; the peer "
-                 "XGB tail passes; the linear tail is more conservative and costs $0.9bn of P&L. F1 centres change "
+                 "XGB tail passes; the linear tail is more conservative and costs $0.8bn of P&L. F1 centres change "
                  "allocations by up to $34bn but outcomes by about $0.6bn or less."))
 k3 = [("USB own history", "VAR-U1"), ("Peer XGB (main)", "VAR-XGB"), ("Peer linear QR", "VAR-LIN")]
 chart(s, XL_CHART_TYPE.COLUMN_CLUSTERED, [a for a, _ in k3],
