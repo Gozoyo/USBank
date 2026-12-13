@@ -125,3 +125,16 @@ New hashes:
 d6c9c3a53a9cb79e5bb42042ab7e069358536b7e7ab9d7dd7ff8b25c43061396  src/backtest.py
 cf6b43f5fd53529f1d3566a8a87c9b20adf9264ac1f683d31c6408bf4d636ce1  results/bt_log_forward.csv
 ```
+
+## Amendment 3 (2026-12-13): liquidity fixes (PR #3), decision unchanged
+
+PR #3 added two liquidity rules to C2: reserves of at least 3.6% of deposits (`res_floor_dep`),
+and the committed line counts as cash only from day 30 (`k_day`). The 2026Q3 decision was re-run
+with both rules (`python src/forward_test.py`, F1/F2 still frozen). **The implemented decision
+(stage 0) is identical** to Amendment 1, to every digit, for every strategy: reserves $27.7bn are
+already above the floor (3.6% × $541.9bn = $19.5bn), and the decision used no committed line.
+Only the unimplemented plan stages 1–3 of the multi-period strategies change: their planned
+reserves now stay at the $19.5bn floor instead of falling to zero. The new near-USB variant
+`VAR-XGB-MP-CF-TR` is a supporting check, not part of the pre-registered set. The record of
+Amendment 1 is kept unchanged in `results/bt_log_forward_prereg_v7.csv`; `results/bt_log_forward.csv`
+is the re-run. Checks F-1 to F-4 apply unchanged and are scored on stage 0.

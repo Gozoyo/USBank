@@ -497,7 +497,7 @@ bullets(s, ["x: reserves, T-bills, 2y, 5y, agency MBS", "e: securities pledged a
 card(s, 6.85, 4.2, 5.9, 2.45)
 text(s, "Subject to, at every stage", 7.05, 4.35, 5.5, 0.3, size=15, bold=True, color=NAVY)
 bullets(s, [[("Accounting: ", {"bold": True}), ("pool identity, trades, e ≤ x, collateral", {})],
-            [("Layer 1 Cash flow: ", {"bold": True, "color": TEAL}), ("S(s) − D(s) ≥ C_min, all s, days 1–90", {})],
+            [("Layer 1 Cash flow: ", {"bold": True, "color": TEAL}), ("S(s) − D(s) ≥ C_min, all s, days 1–90; reserves ≥ 3.6% Dep", {})],
             [("Layer 2 Regulatory: ", {"bold": True, "color": TEAL}), ("LCR ≥ 100%, Level 2 ≤ 40%", {})],
             [("Layer 3 Capital: ", {"bold": True, "color": TEAL}), ("shock loss ≤ cap, CET1 ≥ 4.5%", {})],
             [("Operational: ", {"bold": True}), ("turnover ≤ 25%, swaps ≤ 50% of MBS + 5y", {})]],
@@ -550,6 +550,7 @@ chart(s, XL_CHART_TYPE.COLUMN_STACKED, ["Demand 58.7", "Supply 112.5"],
       8.2, 2.1, 4.55, 4.0, [C_M0H, C_M0, C_MOD], labels=False, yfmt="0", gap=60, overlap=100,
       title="2026Q3 book, $bn", cat_size=13)
 text(s, "Margin 53.8 ≥ C_min 5.4", 8.4, 6.2, 4.2, 0.35, size=14, bold=True, color=TEAL, align=PP_ALIGN.CENTER)
+foot(s, "Also hard: reserves ≥ 3.6% of deposits, and the committed line k counts only from day 30, so days 1 and 7 rest on reserves and Treasuries.")
 NEW["l1"] = s
 
 # ================================================================== layer 2 · LCR
@@ -568,7 +569,7 @@ text(s, "As two linear rows in the LP", 0.8, 4.45, 5, 0.3, size=14, bold=True, c
 eq(s, r"L_1+L_2\geq NCO\qquad\mathrm{and}\qquad \frac{5}{3}\,L_1\geq NCO", 0.8, 4.95, size=20, maxw=6.2)
 text(s, "NCO = USB's disclosed outflow rate (t−1) × deposits", 0.8, 5.6, 6.2, 0.3, size=12, color=MUTED)
 for i, (big, lab) in enumerate([("64–88%", "Ginnie Mae share of USB's AFS MBS: counted as Level 1"),
-                                ("3.96 → 3.79", "2015–22 cumulative P&L, $bn, after the cap is enforced; risk result unchanged"),
+                                ("−$0.17bn", "what enforcing the cap cost in 2015–22 cumulative P&L (3.96 → 3.79 when added); risk result unchanged"),
                                 ("100%", "the model's lowest LCR in every window: the floor binds, never breached")]):
     y = 2.0 + i * 1.35
     rect(s, 7.5, y, 5.25, 1.2, fill=HILITE if i == 2 else CARD)
@@ -772,10 +773,10 @@ NEW["oil"] = s
 # ================================================================== EVIDENCE · does ML help
 s = new("05 · EVIDENCE", "Does Machine Learning Help? Insurance, Not Return",
         notes=("We held the optimiser and ledger fixed and swapped only the forecasts. Changing the rate model moves "
-               "the book but not the outcome: every version is within $0.6bn of cumulative P&L. The deposit model only "
+               "the book but not the outcome: every version is within about $0.6bn of cumulative P&L. The deposit model only "
                "matters when its constraint binds, which happens when collateral is scarce. Then USB's own history "
                "under-reserves and fails the common stress test, while the peer-trained model passes."))
-for i, (t, d) in enumerate([("Rate model (F1)", "VAR, XGBoost, forward curve or no change: the book moves by $3–30bn, cumulative P&L by less than $0.6bn"),
+for i, (t, d) in enumerate([("Rate model (F1)", "VAR, XGBoost, forward curve or no change: the book moves by up to $34bn, cumulative P&L by about $0.6bn or less"),
                             ("Deposit model (F2), normal collateral", "Identical decisions: the LCR binds, the 90-day stress never does"),
                             ("Deposit model (F2), scarce collateral", "USB's own history fails the stress test (−$4.7bn); peer-trained F2 passes (+$2.2bn)")]):
     y = 2.0 + i * 1.5
@@ -880,6 +881,6 @@ for n, sl in enumerate(order, 1):
     if n not in (1, order.index(ORIG[14]) + 1):
         text(sl, str(n), 12.25, 6.86, 0.5, 0.25, size=12, color=MUTED, align=PP_ALIGN.RIGHT)
 
-out = HERE / "USB_ALM_team_deck_v8.pptx"
+out = Path(sys.argv[2]) if len(sys.argv) > 2 else HERE / "USB_ALM_team_deck_v8.pptx"
 prs.save(out)
 print("written", out, len(order), "slides")

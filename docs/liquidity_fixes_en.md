@@ -1,7 +1,13 @@
 # Liquidity fixes for the main model (VAR-XGB-MP-CF)
 
-What this change covers, and how to check it reproduces on your side. Code and tests only;
-no result files are included, so every number below comes from rerunning the backtest.
+What this change covers, and how to check it reproduces on your side.
+
+**Status (2026-12-13): merged into `main` and fully rerun** (`python src/rerun_all.py`). The
+expected numbers below reproduce exactly (110% LCR: 4.00 / 22.53 / 2.64). Main results at the 100%
+legal minimum: cumulative P&L 3.83 / 22.56 / 2.65, volatility 1.83 / 1.36 / 0.64, execution
+needed in 1 / 0 / 0 quarters (was 6 / 4 / 1). Bootstrap, sensitivity runs, v5/v6 tables, ML-value
+and energy-case results, docs and both decks are updated. The 2026Q3 forward decision is unchanged
+(`docs/forward_test_preregistration.md`, Amendment 3).
 
 ## Why
 
@@ -50,7 +56,7 @@ Expected for VAR-XGB-MP-CF with `lcr_min=1.1` (oos / dev / holdout, $bn):
 
 M0 and M0-H are unchanged (P&L and LCR identical to main).
 
-## Not rerun here
+## Not rerun in the PR itself (done on main since, see Status above)
 
 `bt_robustness.py` (bootstrap), the sensitivity runs, `compare_usb.py`, `usb_vs_model.py`
 outputs, `v5_experiments.py`, `v6_experiments.py`, the docs' numbers and the deck. The 2026Q3

@@ -3,7 +3,7 @@
 > The consolidated write-up, with full equations and the v8 analyses (ML decision value, 2026
 > energy shock, dedication vs immunization), is [final_report_en.md](final_report_en.md).
 
-Date: 2026-12-11, LCR rule update 2026-12-12 · Framework unchanged: **F1 → F2 → C1 → C2**, objective unchanged:
+Date: 2026-12-11, LCR rule update 2026-12-12, liquidity fixes (PR #3) 2026-12-13 · Framework unchanged: **F1 → F2 → C1 → C2**, objective unchanged:
 **maximise expected return**
 
 This note answers the professor's review. It keeps the original design and makes four things
@@ -236,15 +236,16 @@ into cash. Worst node margins on a common yardstick, in $bn, net of C_min:
 | Strategy | Window | day 1 | day 7 | day 30 | day 90 |
 |---|---|---|---|---|---|
 | USB actual (M0) | 2015–22 | 5.4 | −1.1 | 25.7 | 15.9 |
-| Model without nodes (VAR-XGB) | 2015–22 | −13.8 | **−21.8** | 23.2 | 13.5 |
-| **Model with nodes (VAR-XGB-CF)** | 2015–22 | 6.4 | −0.4 | 32.4 | 22.7 |
+| Model without nodes (VAR-XGB) | 2015–22 | −2.4 | **−10.3** | 27.1 | 17.6 |
+| **Model with nodes (VAR-XGB-CF)** | 2015–22 | 6.4 | −0.4 | 25.5 | 14.4 |
 | USB actual (M0) | 2022–25 | 39.3 | 29.0 | 50.1 | 34.6 |
-| Model without nodes | 2022–25 | 14.2 | 4.2 | 53.9 | 38.4 |
-| **Model with nodes** | 2022–25 | 14.2 | 4.2 | 53.9 | 38.4 |
+| Model without nodes | 2022–25 | 14.2 | 4.2 | 53.9 | 38.5 |
+| **Model with nodes** | 2022–25 | 14.2 | 4.2 | 53.9 | 38.5 |
 
 Since the LCR update, the Level 2 cap forces enough Level 1 assets after 2022 that the nodes no
 longer bind there: with or without nodes the model holds the same book. Before the update, the
 model without nodes had a day-7 margin of −27.4 in 2022–25. In 2015–22 the nodes still bind.
+The reserve floor (PR #3) also shrinks the gap without nodes (day 7: −21.8 before the floor, −10.3 after).
 
 The common yardstick is the six IRRBB shocks plus USB's worst historical quarterly outflow
 (4.08%) plus non-deposit outflows. The LP itself is constrained against F2's demand, which is
@@ -252,17 +253,19 @@ slightly smaller. The small negative day-7 numbers for the model with nodes meas
 between the two demands. They are not breaches of the LP constraint, which holds in every
 quarter.
 
-**How the model closes the gap.** It does not sell its MBS. In 2015–22 it **pre-arranges a
-committed secured line** ($3.8bn on average) and pledges a few securities. This is the standard
-contingency-funding resource.
+**How the model closes the gap.** It does not sell its MBS. Since the liquidity fix (PR #3,
+`docs/liquidity_fixes_en.md`) the committed line counts as cash only from day 30, and reserves
+must stay at or above 3.6% of deposits, so the day-1 and day-7 nodes are met with reserves and
+Treasuries. (Before the fix, the model pre-arranged a committed line of $3.8bn on average in
+2015–22 and counted it from day 1.)
 
 **Cost of the cash-flow layer:**
 
 | Window | Cum P&L without nodes | Cum P&L with nodes | Cost |
 |---|---|---|---|
-| 2022–25 | 22.57 | 22.57 | 0 |
-| 2025–26 | 2.66 | 2.63 | $25mn |
-| 2015–22 | 4.22 | 4.08 | $0.13bn |
+| 2022–25 | 22.53 | 22.53 | 0 |
+| 2025–26 | 2.69 | 2.68 | $11mn |
+| 2015–22 | 4.37 | 4.28 | $0.09bn |
 
 Volatility, worst quarter and the CET1 hit are unchanged. The cash-flow layer is therefore
 part of the v7 main configuration (VAR-XGB-MP-CF, §6.3), whose node margins are almost the
@@ -364,8 +367,8 @@ A full-immunization benchmark (IMM, net duration of the book = 0) shows the trad
 
 | Window | Model (VAR-XGB-MP-CF) | IMM |
 |---|---|---|
-| 2015–22, rates up | 3.79 | **5.93** |
-| 2022–25 | **22.57** | 17.91 |
+| 2015–22, rates up | 3.83 | **5.93** |
+| 2022–25 | **22.56** | 17.91 |
 
 IMM's volatility is 75–90% lower. It is a zero-risk-appetite reference point.
 
@@ -396,15 +399,15 @@ The single-period LP stays as a special case (H = 1) and as the v4/v5 reference.
 
 | Window | Single-period + nodes (VAR-XGB-CF) | **Multi-period + nodes (VAR-XGB-MP-CF)** | USB (M0) |
 |---|---|---|---|
-| 2015–22: cum P&L / vol / worst quarter | 4.08 / 1.78 / −5.93 | **3.79 / 1.83 / −6.09** | −2.00 / 2.70 / −10.12 |
-| 2022–25: cum P&L / vol / worst quarter | 22.57 / 1.36 / −0.16 | **22.57 / 1.36 / −0.19** | 21.34 / 1.80 / −1.58 |
-| 2025–26: cum P&L / vol / worst quarter | 2.63 / 0.64 / +0.50 | **2.63 / 0.65 / +0.50** | −0.15 / 1.08 / −1.27 |
+| 2015–22: cum P&L / vol / worst quarter | 4.28 / 1.78 / −5.93 | **3.83 / 1.83 / −6.09** | −2.00 / 2.70 / −10.12 |
+| 2022–25: cum P&L / vol / worst quarter | 22.53 / 1.36 / −0.18 | **22.56 / 1.36 / −0.19** | 21.34 / 1.80 / −1.58 |
+| 2025–26: cum P&L / vol / worst quarter | 2.68 / 0.63 / +0.52 | **2.65 / 0.64 / +0.51** | −0.15 / 1.08 / −1.27 |
 | Hard breaches (any window) | 0 | **0** | — |
 
 **Checks:**
 
-- With H = 1, C2-MP reproduces the single-period results exactly (4.084 = 4.084).
-- H = 8 gives almost the same result as H = 4 (2022–25: 22.49 vs 22.57).
+- With H = 1, C2-MP reproduces the single-period results exactly (4.284 = 4.284).
+- H = 8 gives almost the same result as H = 4 (2022–25: 22.49 vs 22.56).
 - The post-stress CET1 floor never binds. The lowest post-stress CET1 is 7.73%, against
   6.57% for USB.
 
@@ -426,9 +429,9 @@ the forward plan above, at no material cost.
 | Stage | Quarter | Planned P&L | Equity | Reserves | MBS | Swaps | Borrowing |
 |---|---|---|---|---|---|---|---|
 | 0 (implemented) | 2026Q3 | 1.44 | 67.8 | 27.7 | 57.1 | 8.5 | 7.1 |
-| 1 | 2026Q4 | 1.63 | 69.0 | 1.3 | 58.0 | 21.0 | 6.0 |
-| 2 | 2027Q1 | 1.67 | 70.3 | 0.0 | 47.6 | 0.0 | 10.5 |
-| 3 | 2027Q2 | 1.71 | 71.6 | 0.0 | 39.8 | 0.0 | 36.1 |
+| 1 | 2026Q4 | 1.63 | 69.0 | 19.5 | 54.9 | 0.0 | 6.0 |
+| 2 | 2027Q1 | 1.66 | 70.3 | 19.5 | 48.6 | 0.0 | 26.4 |
+| 3 | 2027Q2 | 1.69 | 71.6 | 19.5 | 41.0 | 0.0 | 51.3 |
 
 Later stages show the usual end-of-horizon effect: with no stage after τ = 3, the plan
 reaches for one more quarter of carry. This is why only stage 0 is implemented and the plan
@@ -491,12 +494,12 @@ USB vs the v7 model:
 - **After-the-fact results.** DED, IMM, VAR-XGB-CF and the v7 main VAR-XGB-MP-CF were
   evaluated after the pre-registered 2015–2022 test. Their results there are descriptive.
 - **Significance tests.** The block bootstrap (`bt_robustness.py`) now includes the v7 main.
-  Against USB (M0) its volatility reduction is significant at 90% in both long windows (−0.87
+  Against USB (M0) its volatility reduction is significant at 90% in both long windows (−0.88
   [−1.31, −0.27] in 2015–22, −0.43 [−0.75, −0.09] in dev) and its return gain is not. In dev
   the 95% interval only just excludes zero: 13 quarters. Against VAR-XGB, the P&L difference
-  is not significant (−0.43 [−1.03, 0.65] and +0.00 [−0.08, 0.06]). See
+  is not significant (−0.54 [−1.19, 0.64] and +0.03 [−0.02, 0.07]). See
   `usb_vs_model_en.md`, §2.1. Against a benchmark that includes USB's disclosed hedges (M0-H,
-  §2.5 there), the reduction holds in 2015–22 (−0.73 [−1.08, −0.26]) but not in dev (+0.02
+  §2.5 there), the reduction holds in 2015–22 (−0.73 [−1.08, −0.26]) but not in dev (+0.01
   [−0.11, 0.15]).
 - **LCR disclosure gap (fixed 2026-12-12).** USB's 2023Q3 disclosure is missing from our data. It used to be
   filled by linear interpolation, which used the 2024Q1 disclosure (published May 2024) in the

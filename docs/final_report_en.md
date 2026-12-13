@@ -1,4 +1,4 @@
-# A Forecast-Driven Liquidity ALM System for U.S. Bancorp — Final Report (v8)
+# A Forecast-Driven Liquidity ALM System for U.S. Bancorp — Final Report (v8.1)
 
 MATH 583 · Fall 2026 · Code: `src/` · Results: `results/` · Slides: `deck/USB_ALM_deck.pptx`
 
@@ -18,7 +18,8 @@ borrowing and pay-fixed swaps. Four modules run in order:
   is lower than USB's. The 90% bootstrap interval of the difference excludes zero against USB's
   book and against USB's book with its disclosed swaps.
 - **Every liquidity layer holds in every quarter.** No hard breach occurs and no shortfall is left
-  unresolved.
+  unresolved. Since the liquidity fix (v8.1, PR #3) reserves never fall below 3.6% of deposits
+  and the committed line no longer counts as cash in the first week.
 - **The return advantage is not significant.** Return is higher in every window, but never
   significantly so.
 - **After 2022 the risk advantage disappears once USB's own hedges are counted.**
@@ -248,8 +249,11 @@ $$S(s)=\sum_i (x_i-e_i)\,\big(1-\ell_i(s)-h^{sale}_i\big)\;+\;k .$$
 - **Regulatory (LCR).** Unencumbered HQLA must be at least 100% of the net cash outflow, with
   Level 2 capped at 40% of HQLA (12 CFR 249) and Ginnie Mae MBS counted as Level 1.
 - **Payment nodes (timing).** At day *n* ∈ {1, 7, 30}, only sources that can be cashed by day *n*
-  count: reserves on day 0; bills and notes T+1; MBS after about 30 days. The demand due by
-  each node is 20%, 40% and 70% of $D(s)$.
+  count: reserves on day 0; bills and notes T+1; MBS after about 30 days; the committed line
+  only from day 30 (a run's first week is when lines fail). The demand due by each node is
+  20%, 40% and 70% of $D(s)$.
+- **Operating cash floor.** Reserves $x_{res}\ge 3.6\%\times Dep_t$, the 95th percentile of USB's
+  quarterly net funding outflow over 2005–2014 (before any test window).
 
 **Worked example: forward decision 2026Q3** ($bn). Eleven scenarios are checked: five from the
 F1 fan and six IRRBB shocks. The binding one is the +200bp parallel shock.
@@ -345,7 +349,8 @@ where $\bar s$ is the F1 centre.
 | $b+k\le$ lendable loans $+\sum_i(1-h^{repo}_i)e_i$ | collateral |
 | LCR ≥ 1, as two linear rows for the Level 2 cap | regulatory, hard |
 | $S(s)-D(s)\ge C_{\min}$ for every *s* in the F1 fan plus 6 IRRBB shocks | survival, hard |
-| payment-node margins ≥ 0 at days 1, 7 and 30 | timing, hard |
+| payment-node margins ≥ 0 at days 1, 7 and 30; line $k$ counts from day 30 | timing, hard |
+| reserves ≥ 3.6% of deposits | operating cash floor, hard |
 | after-tax AOCI loss under the worst IRRBB shock ≤ USB's own exposure at the start | internal, soft |
 | turnover ≤ 25% of securities per quarter; swaps ≤ 50% of 5y notes + MBS | operational |
 
@@ -404,10 +409,15 @@ Anything still missing is an *unresolved* shortfall. It is reported, never nette
 
 | Main model | Test A | Validation | Test B |
 |---|---|---|---|
-| Quarters needing execution | 6 of 30 | 4 of 13 | 1 of 3 |
-| Cash raised, $bn | 38.8 | 16.9 | 4.3 |
-| Execution cost, $mn | 97 | 0.9 | 21 |
+| Quarters needing execution | 1 of 30 | 0 of 13 | 0 of 3 |
+| Cash raised, $bn | 8.5 | 0 | 0 |
+| Execution cost, $mn | 20 | 0 | 0 |
 | Unresolved shortfall | **0** | **0** | **0** |
+
+Before the liquidity fix (v8) the plan could hold zero reserves: execution was needed in 6 / 4 / 1
+quarters, raising $38.8bn / $16.9bn / $4.3bn. The reserve floor and the day-30 line rule
+(PR #3, `docs/liquidity_fixes_en.md`) moved that buffer into the plan itself, at almost no cost in
+return (Test A P&L 3.79 → 3.83, volatility unchanged).
 
 **Stress of the ladder.** With repo shut and every forced sale paying the full fire-sale
 discount, gaps are closed by note and MBS sales. No shortfall is left unresolved, and return
@@ -420,14 +430,14 @@ stays above USB's (v5 report §1.3).
 | | Test A 2015–22 | | | Validation 2022–25 | | | Test B 2025–26 | | |
 |---|---|---|---|---|---|---|---|---|---|
 | $bn | Model | USB | USB+swaps | Model | USB | USB+swaps | Model | USB | USB+swaps |
-| Cumulative P&L | 3.79 | −2.00 | −0.26 | 22.57 | 21.34 | 21.32 | 2.63 | −0.15 | 1.26 |
-| P&L volatility | **1.83** | 2.70 | 2.55 | 1.36 | 1.80 | 1.35 | 0.65 | 1.08 | 0.72 |
-| Worst quarter | −6.09 | −10.12 | −9.31 | −0.19 | −1.58 | −0.47 | +0.50 | −1.27 | −0.35 |
+| Cumulative P&L | 3.83 | −2.00 | −0.26 | 22.56 | 21.34 | 21.32 | 2.65 | −0.15 | 1.26 |
+| P&L volatility | **1.83** | 2.70 | 2.55 | 1.36 | 1.80 | 1.35 | 0.64 | 1.08 | 0.72 |
+| Worst quarter | −6.09 | −10.12 | −9.31 | −0.19 | −1.58 | −0.47 | +0.51 | −1.27 | −0.35 |
 | Max CET1 hit (worst IRRBB), bp | 213 | 468 | 453 | 169 | 212 | 169 | 204 | 206 | 171 |
 
 **Volatility difference vs USB in Test A**, block bootstrap, 90% CI:
 
-- −0.87 [−1.31, −0.27] against USB's actual book;
+- −0.88 [−1.31, −0.27] against USB's actual book;
 - −0.73 [−1.08, −0.26] against USB with its swaps.
 
 **How the model differs (Validation averages, $bn).**
@@ -435,7 +445,7 @@ stays above USB's (v5 report §1.3).
 | | Agency MBS | Pay-fixed swaps | Cash + T-bills | Secured borrowing |
 |---|---|---|---|---|
 | USB | 53 | 21 | 60 | 19 |
-| Model | 77 | 39 | 46 | 7 |
+| Model | 77 | 39 | 47 | 8 |
 
 The model holds more MBS for carry, hedges more of the rate risk with swaps, keeps less idle
 cash and borrows less.
@@ -445,7 +455,7 @@ cash and borrows less.
 | | Test A | Validation | Test B |
 |---|---|---|---|
 | USB | 133% | 125% | 112% |
-| Model | 126% | 105% | 101% |
+| Model | 132% | 106% | 105% |
 
 The model spends liquidity headroom down to the regulatory floor. It does not spend capital.
 
@@ -459,11 +469,11 @@ Robustness: 19 checks; the Test A risk result survives all of them (slide 17;
 | | Bond dedication (DED) | Immunization (IMM) | Main model |
 |---|---|---|---|
 | What it fixes | **cash timing**: stressed outflow D(s) paid from cash and bills in hand | **value**: net duration of the book = 0 | expected return, under hard liquidity and capital limits |
-| Test A cum. P&L / vol | 4.50 / 1.76 | **5.93 / 0.17** | 3.79 / 1.83 |
-| Validation cum. P&L / vol | 22.48 / 1.36 | 17.91 / 0.34 | 22.57 / 1.36 |
-| Test B cum. P&L / vol | 2.62 / 0.63 | 3.39 / 0.06 | 2.63 / 0.65 |
-| Min survival margin, $bn (Test A / Val. / Test B) | **42.5 / 54.8 / 61.4** | 27.2 / 18.6 / 54.7 | 22.7 / 37.3 / 39.4 |
-| Execution needed | none | none | 6 / 4 / 1 quarters |
+| Test A cum. P&L / vol | 4.50 / 1.76 | **5.93 / 0.17** | 3.83 / 1.83 |
+| Validation cum. P&L / vol | 22.44 / 1.36 | 17.91 / 0.34 | 22.56 / 1.36 |
+| Test B cum. P&L / vol | 2.62 / 0.63 | 3.39 / 0.06 | 2.65 / 0.64 |
+| Min survival margin, $bn (Test A / Val. / Test B) | **42.5 / 54.8 / 61.4** | 27.2 / 18.6 / 54.7 | 22.5 / 37.3 / 39.4 |
+| Execution needed | none | none | 1 / 0 / 0 quarters |
 | Max CET1 hit, bp | 213 | **11** | 213 |
 | Cost | $12–33bn more borrowing to keep MBS carry | gives up $4.7bn (−21%) of carry when rates fall or hold | – |
 
@@ -492,15 +502,15 @@ Average allocation distance from the main inputs (VAR centre, XGB tail), $bn:
 
 | Swap | Test A | Validation | Test B |
 |---|---|---|---|
-| F1 centre → forward curve | 19.2 | 29.8 | 10.6 |
-| F1 centre → no change | 4.3 | 24.1 | 3.3 |
-| F1 centre → XGB | 3.1 | 6.8 | 3.3 |
-| F2 tail → linear QR | 0.0 | 0.0 (41.2 if scarce) | 0.0 |
-| F2 tail → USB own history | 0.0 | 0.0 (6.2 if scarce) | 0.0 |
+| F1 centre → forward curve | 15.3 | 34.0 | 7.1 |
+| F1 centre → no change | 3.2 | 17.6 | 0.1 |
+| F1 centre → XGB | 1.7 | 6.1 | 0.1 |
+| F2 tail → linear QR | 0.0 | 0.0 (35.7 if scarce) | 0.0 |
+| F2 tail → USB own history | 0.0 | 0.0 (4.9 if scarce) | 0.0 |
 
 **Findings.**
 
-1. **F1 changes decisions but not outcomes.** Every centre gives cumulative P&L within $0.6bn
+1. **F1 changes decisions but not outcomes.** Every centre gives cumulative P&L within about $0.6bn
    of the others and volatility within $0.1bn. Neither the ML model (XGB) nor VAR is
    significantly better than the forward curve or no change. That is consistent with F1 having
    no forecasting skill.
@@ -531,9 +541,9 @@ were frozen at the end of 2025Q4, before the shock (`src/energy_case.py`).
 | Outcome quarter | Δ2y | Model | USB | USB + swaps |
 |---|---|---|---|---|
 | 2026Q1 | +32bp | +0.51 | +0.34 | +0.55 |
-| 2026Q2 | +35bp | +1.63 | +0.78 | +1.07 |
-| 2026Q3 | +74bp | **+0.50** | **−1.27** | −0.35 |
-| Total | | **+2.63** | −0.15 | +1.26 |
+| 2026Q2 | +35bp | +1.62 | +0.78 | +1.07 |
+| 2026Q3 | +74bp | **+0.52** | **−1.27** | −0.35 |
+| Total | | **+2.65** | −0.15 | +1.26 |
 
 **Why the model held up.**
 
@@ -578,7 +588,7 @@ The official outcome needs USB's 2026Q4 Call Report, expected around the end of 
 ```
 python src/f1_rates.py dev && python src/f1_rates.py holdout
 python src/f2_conditional.py dev && python src/f2_conditional.py holdout
-python src/backtest.py oos && python src/backtest.py dev && python src/backtest.py holdout && python src/backtest.py forward
+python src/rerun_all.py          # every C1/C2 result: main windows, forward decision, all sensitivity runs, analyses
 python src/ml_value.py          # section 11
 python src/energy_case.py       # section 12
 python src/scope_figure.py      # section 1 figure

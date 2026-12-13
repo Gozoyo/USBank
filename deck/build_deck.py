@@ -500,15 +500,15 @@ s = slide("Payment nodes close a timing gap that the 90-day test hid",
           "Worst cash margin by day n, Test A 2015–22, $bn: cash obtainable minus stressed outflow due (common yardstick)",
           notes=("The yardstick applies USB's worst realised quarter (−4.1%) to every strategy, so it is harsher than the "
                  "model's own F2 quantile in some quarters; that is why the main strategy shows −0.4 on day 7 without "
-                 "breaching its own constraint. Outflow due by day 1/7/30/90: 20/40/70/100%. Reserves and the line count "
-                 "from day 1, Treasuries T+1, MBS after about 30 days (TBA settlement)."))
+                 "breaching its own constraint. Outflow due by day 1/7/30/90: 20/40/70/100%. Reserves count "
+                 "from day 0, Treasuries T+1, the committed line from day 30, MBS after about 30 days (TBA settlement)."))
 chart(s, XL_CHART_TYPE.COLUMN_CLUSTERED, ["Day 1", "Day 7", "Day 30", "Day 90"],
       [("USB actual", nd["M0"]), ("Model without nodes", nd["VAR-XGB"]), ("Model with nodes (main)", nd[MAIN])],
       0.6, 1.7, 8.2, 4.65, [USB, PALE, MODEL], labels=True, yfmt="0", gap=50)
 box(s, 9.2, 1.8, 3.5, 4.45)
 bullets(s, [f"Without nodes most liquidity sat in MBS, which takes ~30 days to become cash: {nd['VAR-XGB'][1]:.1f}bn on day 7.",
-            "With nodes the model keeps a committed secured line (~$3.9bn) instead of selling MBS.",
-            "Cost: $0.31bn over 30 quarters (multi-period P&L 4.10 → 3.79)."], 9.45, 2.0, 3.1, 4.1, size=15)
+            "Since the liquidity fix (PR #3): reserves ≥ 3.6% of deposits, and the committed line counts only from day 30.",
+            "Cost: $0.23bn over 30 quarters (multi-period P&L 4.06 → 3.83)."], 9.45, 2.0, 3.1, 4.1, size=15)
 
 # ================================================================== execution (v8)
 fw = D["forward"]; di = D["dedimm"]
@@ -709,7 +709,7 @@ s = slide("Machine learning buys insurance, not return",
                  "identical decisions (removing the LCR does not change that). Scarce setting: lendable loans 10%, survival "
                  "floor 5% of deposits. There USB's own history under-reserves and fails the common stress; the peer "
                  "XGB tail passes; the linear tail is more conservative and costs $0.9bn of P&L. F1 centres change "
-                 "allocations by $3–30bn but outcomes by less than $0.6bn."))
+                 "allocations by up to $34bn but outcomes by about $0.6bn or less."))
 k3 = [("USB own history", "VAR-U1"), ("Peer XGB (main)", "VAR-XGB"), ("Peer linear QR", "VAR-LIN")]
 chart(s, XL_CHART_TYPE.COLUMN_CLUSTERED, [a for a, _ in k3],
       [("Min survival margin", [mv[f"scarce|dev|{b}"]["surv"] for _, b in k3])],
@@ -724,7 +724,7 @@ for lab, k in [("F1 → forward curve", "FWD-XGB"), ("F1 → no change", "RW-XGB
                ("F2 → linear QR", "VAR-LIN"), ("F2 → own history", "VAR-U1")]:
     rows.append([lab] + [f"{D['mla'][f'base|{w}|{k}']:.1f}" for w in ["oos", "dev", "holdout"]])
 table(s, rows, 6.4, 1.75, 6.3, [2.9, 1.1, 1.1, 1.2], row_h=0.48, size=12)
-bullets(s, ["F1 moves the book but not the outcome: every centre within $0.6bn of cum. P&L.",
+bullets(s, ["F1 moves the book but not the outcome: every centre within about $0.6bn of cum. P&L.",
             "F2 matters only when its constraint binds; then own history fails the stress (−$4.7bn)."],
         6.4, 4.85, 6.3, 1.4, size=14)
 

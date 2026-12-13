@@ -1,6 +1,6 @@
 # Our System vs U.S. Bancorp's Existing Practice: Model Performance and Strategy
 
-Date: 2026-12-11; rerun 2026-12-12 with the LCR rule update. Code: `src/usb_vs_model.py` (uses existing result files only; no model is
+Date: 2026-12-11; rerun 2026-12-12 with the LCR rule update, and 2026-12-13 with the liquidity fixes (PR #3: reserve floor, line from day 30). Code: `src/usb_vs_model.py` (uses existing result files only; no model is
 re-run). Outputs:
 
 - `results/usb_vs_model_rates.csv`
@@ -115,23 +115,23 @@ deviation.
 | | 2015Q1–2022Q2 (strict OOS) | | 2022Q3–2025Q3 (dev) | | 2025Q4–2026Q2 (holdout) | |
 |---|---|---|---|---|---|---|
 | | **USB** | **Model** | **USB** | **Model** | **USB** | **Model** |
-| Cumulative P&L | −2.00 | **3.79** | 21.34 | **22.57** | −0.15 | **2.63** |
-| Cumulative NII | **18.03** | 17.01 | 19.43 | **21.81** | 4.31 | **4.71** |
-| Quarterly P&L volatility | 2.70 | **1.83** | 1.80 | **1.36** | 1.08 | **0.65** |
-| Mean / vol | −0.02 | **0.07** | 0.91 | **1.27** | −0.04 | **1.36** |
-| Worst quarter | −10.12 | **−6.09** | −1.58 | **−0.19** | −1.27 | **+0.50** |
-| Max drawdown | −20.28 | **−12.84** | −1.58 | **−0.19** | −1.27 | **0.00** |
+| Cumulative P&L | −2.00 | **3.83** | 21.34 | **22.56** | −0.15 | **2.65** |
+| Cumulative NII | **18.03** | 16.95 | 19.43 | **21.80** | 4.31 | **4.70** |
+| Quarterly P&L volatility | 2.70 | **1.83** | 1.80 | **1.36** | 1.08 | **0.64** |
+| Mean / vol | −0.02 | **0.07** | 0.91 | **1.27** | −0.04 | **1.38** |
+| Worst quarter | −10.12 | **−6.09** | −1.58 | **−0.19** | −1.27 | **+0.51** |
+| Max drawdown | −20.28 | **−12.81** | −1.58 | **−0.19** | −1.27 | **0.00** |
 | Quarters beating USB | — | 60% | — | 62% | — | 3 of 3 |
-| Correlation of quarterly P&L with USB | — | 0.92 | — | 0.93 | — | 0.67 |
+| Correlation of quarterly P&L with USB | — | 0.92 | — | 0.93 | — | 0.66 |
 
 Block bootstrap of the difference, model minus USB (90% intervals):
 
 | Window | Cumulative P&L difference | Volatility difference |
 |---|---|---|
-| 2015–2022 | +5.79 [−6.71, 17.86] | **−0.87 [−1.31, −0.27]** |
-| Dev | +1.24 [−1.97, 4.09] | **−0.43 [−0.75, −0.09]** |
+| 2015–2022 | +5.83 [−6.70, 17.96] | **−0.88 [−1.31, −0.27]** |
+| Dev | +1.22 [−2.00, 4.07] | **−0.43 [−0.75, −0.09]** |
 
-At 95% the volatility intervals are [−1.38, −0.20] (2015–2022) and [−0.80, −0.01] (dev). The
+The
 dev result rests on 13 quarters and only just excludes zero, so we call it significant at 90%
 and borderline at 95%. Part of it may come from the benchmark: USB's own hedges are not in M0
 (Section 4).
@@ -141,11 +141,11 @@ cost:
 
 | Window | Cumulative P&L difference | Volatility difference |
 |---|---|---|
-| 2015–2022 | −0.43 [−1.03, 0.65] | +0.05 [−0.01, 0.06] |
-| Dev | +0.00 [−0.08, 0.06] | +0.004 [−0.000, 0.009] |
+| 2015–2022 | −0.54 [−1.19, 0.64] | +0.05 [−0.01, 0.07] |
+| Dev | +0.03 [−0.02, 0.07] | +0.00 [0.00, 0.00] |
 
 None of these differences is significant. The multi-period plan and the payment nodes buy
-path-wise checks and a 4-quarter forward plan at a cost of at most $0.43bn over 30 quarters.
+path-wise checks and a 4-quarter forward plan at a cost of at most $0.54bn over 30 quarters.
 
 **The robust difference is risk, not return.**
 
@@ -161,17 +161,17 @@ balance sheet and changes the *mix* at the margin; it is not a different bank.
 
 | | 2015–2022 USB | Model | Dev USB | Model | Holdout USB | Model |
 |---|---|---|---|---|---|---|
-| Average LCR | **1.33** | 1.26 | **1.25** | 1.05 | **1.11** | 1.01 |
-| Minimum LCR | **1.05** | 1.00 | **1.10** | 1.00 | **1.06** | 1.00 |
-| Max CET1 hit, worst IRRBB shock (bp) | 468 | **213** | 212 | **169** | 206 | 204 |
-| Minimum CET1 incl. AOCI (%) | 7.02 | **8.06** | 10.83 | 10.76 | 12.09 | **12.34** |
-| Minimum CET1 after the worst IRRBB shock (%) | 6.57 | **7.73** | 8.49 | **8.54** | **10.82** | 10.68 |
-| Minimum quarter-end reserves | **12.1** | 1.1 | **30.2** | 2.0 | **47.2** | 3.7 |
-| Committed line in the plan (average, $bn) | 0 | 3.9 | 0 | 0.0 | 0 | 5.0 |
-| Minimum day-1 cash margin ($bn) | 5.5 | **6.4** | **39.3** | 14.2 | **51.5** | 9.3 |
-| Minimum day-7 cash margin ($bn) | −1.1 | **−0.4** | **29.0** | 4.2 | **39.5** | −3.6 |
-| Minimum day-30 cash margin ($bn) | 25.7 | **32.6** | 50.2 | **52.9** | **64.7** | 57.4 |
-| Liquidity execution cost ($mn) | 0 | 97 | 0 | 0.9 | 0 | 21 |
+| Average LCR | 1.33 | 1.32 | 1.25 | 1.06 | 1.11 | 1.05 |
+| Minimum LCR | 1.05 | 1.00 | 1.10 | 1.00 | 1.06 | 1.00 |
+| Max CET1 hit, worst IRRBB shock (bp) | 468 | 213 | 212 | 169 | 206 | 204 |
+| Minimum CET1 incl. AOCI (%) | 7.02 | 8.06 | 10.83 | 10.76 | 12.09 | 12.34 |
+| Minimum CET1 after the worst IRRBB shock (%) | 6.57 | 7.73 | 8.49 | 8.54 | 10.82 | 10.68 |
+| Minimum quarter-end reserves | 12.1 | 6.1 | 30.2 | 13.2 | 47.2 | 18.2 |
+| Committed line in the plan (average, $bn) | 0 | 0.0 | 0 | 0.0 | 0 | 0.0 |
+| Minimum day-1 cash margin ($bn) | 5.4 | 6.4 | 39.3 | 14.2 | 51.5 | 9.3 |
+| Minimum day-7 cash margin ($bn) | −1.1 | −0.4 | 29.0 | 4.2 | 39.5 | −3.6 |
+| Minimum day-30 cash margin ($bn) | 25.7 | 32.6 | 50.1 | 52.9 | 64.7 | 57.4 |
+| Liquidity execution cost ($mn) | 0 | 20 | 0 | 0 | 0 | 0 |
 
 The day-*n* cash margins use one common yardstick for both sides: cash available by day *n*
 minus the outflow of USB's worst realised quarter (−4.08% of deposits, spread over the payment
@@ -180,22 +180,22 @@ nodes) plus the non-deposit outflows, net of the minimum cash floor. Positive me
 The model uses the regulatory room USB leaves unused:
 
 - **USB runs its LCR well above 100%** (1.25 on average in dev). The model runs it close to
-  the floor in every window (average 1.01–1.26, minimum exactly 1.00), because LCR headroom
+  the floor in every window (average 1.05–1.32, minimum exactly 1.00), because LCR headroom
   earns nothing in the objective.
 - **The Level 2 cap binds for the model.** The model holds more Fannie/Freddie MBS than USB.
   In 19 of 30 quarters (2015–2022) and 6 of 13 (dev) its Level 2 holdings exceed 40% of HQLA,
   and the excess does not count. So it must hold enough Level 1 assets (reserves, Treasuries,
   Ginnie Mae MBS) to meet the LCR on its own: (5/3) L1 ≥ net outflows.
-- **USB keeps a large cash buffer** (minimum $12–47bn of reserves at quarter end). The model
-  keeps very little and relies on the execution ladder: contingent line, then bills, then repo,
-  then sales. That costs $97mn over 2015–2022 and left no unresolved shortfall in any window.
+- **USB keeps a large cash buffer** (minimum $12–47bn of reserves at quarter end). Since the
+  liquidity fix (PR #3) the model must keep reserves of at least 3.6% of deposits; its quarter-end
+  minimum is $6.1bn / $13.2bn / $18.2bn. The execution ladder is needed in one quarter
+  of 2015–2022 ($20mn) and never after; no shortfall is left unresolved in any window.
 - **It meets the payment nodes with less spare cash.** On the common yardstick, USB's day-7
-  margin after 2022 is $29–39bn. The model's is −0.4 in 2015–2022, where the node constraint
-  binds, and 4.2 in dev, where the Level 2 cap already forces enough Level 1 assets. In the
-  holdout it is −3.6: the yardstick (USB's worst quarter) is harsher there than the model's own
-  F2-based demand, which the plan meets in every quarter (all node, LCR, survival and capital
-  slacks are zero). Where the nodes bind, a committed line ($3.9–5.0bn on average) fills the
-  day-1 and day-7 gaps.
+  margin after 2022 is $29–39bn. The model's is −0.4 in 2015–2022 and 4.2 in dev. In the
+  holdout it is −3.6. The committed line no longer counts before day 30, so these
+  margins rest on reserves and Treasuries alone. Negative values occur only where the common
+  yardstick (USB's worst quarter) is harsher than the model's own F2-based demand, which the
+  plan meets in every quarter (all node, LCR, survival and capital slacks are zero).
 - **In exchange, it takes far less rate risk to capital.** The worst-case IRRBB hit to CET1 is
   less than half of USB's in 2015–2022 (213bp vs 468bp), and its minimum CET1 including AOCI
   is higher. Its CET1 after the worst shock never falls below 7.7%, well above the 4.5% floor
@@ -211,27 +211,27 @@ Average $bn unless stated:
 
 | | 2015–2022 USB | Model | Dev USB | Model | Holdout USB | Model |
 |---|---|---|---|---|---|---|
-| Cash + T-bills | 27.6 | 32.6 | **60.1** | 46.4 | **53.3** | 26.7 |
-| Agency MBS | 69.5 | **76.8** | 52.7 | **76.6** | 61.6 | **95.6** |
-| Secured borrowing | **10.1** | 9.5 | **19.2** | 7.3 | **19.4** | 0.8 |
-| Pay-fixed swaps (notional) | 0 | **34.3** | 0 | **38.8** | 0 | **41.7** |
-| Duration, gross of swaps (yrs) | 3.9 | 4.1 | 2.8 | 3.5 | 3.1 | 4.3 |
-| **Duration, net of swaps (yrs)** | 3.9 | **2.7** | 2.8 | **2.1** | 3.1 | **2.7** |
-| Range of net duration (yrs) | 1.0 | 3.1 | 0.7 | 0.5 | 0.4 | 0.5 |
-| Turnover (traded securities / pool, per year) | 0.24 | 0.31 | 0.08 | **0.52** | 0.06 | **0.55** |
+| Cash + T-bills | 27.6 | 38.7 | 60.1 | 46.8 | 53.3 | 31.6 |
+| Agency MBS | 69.5 | 77.1 | 52.7 | 76.9 | 61.6 | 95.8 |
+| Secured borrowing | 10.1 | 14.3 | 19.2 | 7.9 | 19.3 | 5.9 |
+| Pay-fixed swaps (notional) | 0 | 34.2 | 0 | 38.9 | 0 | 41.7 |
+| Duration, gross of swaps (yrs) | 3.9 | 3.8 | 2.8 | 3.5 | 3.1 | 4.1 |
+| **Duration, net of swaps (yrs)** | 3.9 | 2.5 | 2.8 | 2.0 | 3.1 | 2.6 |
+| Range of net duration (yrs) | 1.0 | 2.9 | 0.7 | 0.5 | 0.4 | 0.6 |
+| Turnover (traded securities / pool, per year) | 0.24 | 0.28 | 0.08 | 0.46 | 0.06 | 0.42 |
 
 Five behavioural differences:
 
 1. **Hedged carry instead of unhedged duration.** The model holds *more* MBS than USB, for the
    spread over Treasuries. It then swaps out about half of the rate duration with pay-fixed
-   swaps (cap: 50% of 5y + MBS). Net duration ends up 0.4–1.3 years *shorter* than USB's. The
+   swaps (cap: 50% of 5y + MBS). Net duration ends up 0.5–1.4 years *shorter* than USB's. The
    remaining risk is the MBS–Treasury basis, which is stressed at 54bp.
 2. **Bills instead of excess reserves, and less borrowing.** The model funds liquidity from
    T-bills and reserves rather than borrowing against collateral. Its secured borrowing
-   averages $9.5bn (2015–2022) and $7.3bn (dev), against USB's $10.1bn and $19.2bn, and under
-   $1bn in the holdout. After 2022 it holds $14bn less cash and bills than USB.
+   averages $14.3bn (2015–2022) and $7.9bn (dev), against USB's $10.1bn and $19.2bn, and $5.9bn
+   in the holdout. After 2022 it holds $13bn less cash and bills than USB.
 3. **Active, not static.** USB's book changes slowly: net duration moves within a 0.4–1.0-year
-   range per window. The model's net duration moves 3.1 years in 2015–2022. After 2022 it is
+   range per window. The model's net duration moves 2.9 years in 2015–2022. After 2022 it is
    as stable as USB's (0.5 vs 0.7 years), but the model trades more: in dev its turnover is
    about 6.5× USB's. The 25% quarterly turnover limit and trading costs bound this.
 4. **Pre-2020 vs post-2020 regime.**
@@ -304,25 +304,25 @@ XBRL R pages.
 
 | | 2015–2022 M0 | M0-H | Model | Dev M0 | M0-H | Model | Holdout M0 | M0-H | Model |
 |---|---|---|---|---|---|---|---|---|---|
-| Cumulative P&L | −2.00 | −0.26 | **3.79** | 21.34 | 21.32 | **22.57** | −0.15 | 1.26 | **2.63** |
-| Quarterly P&L volatility | 2.70 | 2.55 | **1.83** | 1.80 | **1.35** | 1.36 | 1.08 | 0.72 | **0.65** |
-| Worst quarter | −10.12 | −9.31 | **−6.09** | −1.58 | −0.47 | **−0.19** | −1.27 | −0.35 | **+0.50** |
-| Max CET1 hit, worst IRRBB shock (bp) | 468 | 453 | **213** | 212 | 169 | 169 | 206 | **171** | 204 |
-| Net duration (yrs) | 3.94 | 3.88 | **2.65** | 2.77 | 2.07 | **2.05** | 3.11 | **2.33** | 2.73 |
+| Cumulative P&L | −2.00 | −0.26 | 3.83 | 21.34 | 21.32 | 22.56 | −0.15 | 1.26 | 2.65 |
+| Quarterly P&L volatility | 2.70 | 2.55 | 1.83 | 1.80 | 1.35 | 1.36 | 1.08 | 0.72 | 0.64 |
+| Worst quarter | −10.12 | −9.31 | −6.09 | −1.58 | −0.47 | −0.19 | −1.27 | −0.35 | +0.51 |
+| Max CET1 hit, worst IRRBB shock (bp) | 468 | 453 | 213 | 212 | 169 | 169 | 206 | 171 | 204 |
+| Net duration (yrs) | 3.94 | 3.88 | 2.49 | 2.77 | 2.07 | 2.04 | 3.11 | 2.33 | 2.63 |
 
 Block bootstrap, model minus M0-H (90% intervals):
 
 | Window | Cumulative P&L difference | Volatility difference |
 |---|---|---|
-| 2015–2022 | +4.05 [−7.23, 14.67] | **−0.73 [−1.08, −0.26]** (95%: [−1.14, −0.20]) |
-| Dev | +1.25 [−0.50, 2.62] | +0.02 [−0.11, 0.15] |
+| 2015–2022 | +4.09 [−7.25, 14.72] | **−0.73 [−1.08, −0.26]** |
+| Dev | +1.23 [−0.51, 2.60] | +0.01 [−0.11, 0.15] |
 
 **Reading.**
 
 - **2015–2022: the risk result holds.** USB hedged almost nothing before 2021, so M0-H is close
   to M0. The model's volatility is still significantly lower, at 90% and at 95%.
 - **2022–2025: the risk result disappears.** Once USB's hedges are included, USB's net
-  duration, P&L volatility and CET1 hit are the same as the model's (2.07 vs 2.05 years, 1.35
+  duration, P&L volatility and CET1 hit are the same as the model's (2.07 vs 2.04 years, 1.35
   vs 1.36, 169 vs 169bp). The earlier dev volatility advantage (−0.43) came from the benchmark leaving
   out USB's hedges.
 - **The model hedged earlier.** USB built its hedges in 2021 and from 2023, after the hiking
@@ -360,7 +360,7 @@ Block bootstrap, model minus M0-H (90% intervals):
    gains in rising-rate quarters and give-backs in falling-rate quarters.
 
 5. **The v7 layers cost little.** Against the v4/v5 single-period main, the multi-period plan
-   with payment nodes changes cumulative P&L by +$0.00bn to −$0.43bn and quarterly
+   with payment nodes changes cumulative P&L by +$0.03bn to −$0.54bn and quarterly
    volatility by at most 0.05, none of it significant.
 
 ## 4. Caveats
