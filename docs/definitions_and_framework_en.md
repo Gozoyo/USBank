@@ -412,7 +412,7 @@ The single-period LP stays as a special case (H = 1) and as the v4/v5 reference.
   6.57% for USB.
 
 **What planning is worth.** The value of planning is the gain in planned 4-quarter P&L over
-fixing the first quarter at the single-period decision. It averages **$0.2–3.4mn per
+fixing the first quarter at the single-period decision. It averages **$0.1–5.3mn per
 quarter**, under 0.2% of planned P&L.
 
 - Realised results differ from the single-period model only within noise. The LP is nearly

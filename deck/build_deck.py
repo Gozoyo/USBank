@@ -311,98 +311,71 @@ s = slide("One clock, four evaluation periods",
                  "targets up to t−1. Full rules: docs/timeline_en.md."))
 s.shapes.add_picture(str(HERE.parent / "results" / "fig_timeline.png"), Inches(0.85), Inches(1.5), width=Inches(11.6))
 
-# ================================================================== 6 data audit
-s = slide("Data audit: 12 findings, none changes the conclusions",
-          "Every input checked for coverage, identities, units and look-ahead (docs/data_audit_en.md)",
-          notes=("Three issues were found in review and fixed; two were tested with sensitivity runs; the rest are handled "
-                 "or disclosed. Our LCR proxy measures the bank at quarter-end; USB's disclosure is the holding company's "
-                 "quarterly average, so a level gap is expected."))
-stat(s, 0.6, 1.75, 2.6, "3", "fixed: LCR gap look-ahead, Level 2 cap, USB's hedges", h=1.45)
+# ================================================================== 6 data audit + review fixes
+s = slide("Data audit and review: what we fixed, what we tested",
+          "Every input checked for coverage, identities, units and look-ahead; every fix rerun on every window",
+          notes=("Four issues were found in review and fixed; two were tested with sensitivity runs; the rest are handled "
+                 "or disclosed. The liquidity fix (PR #3) stops the plan from holding zero reserves and stops counting "
+                 "the committed line as cash in the first week of a run; it leaves return and risk almost unchanged. "
+                 "Our LCR proxy measures the bank at quarter-end; USB's disclosure is a quarterly average."))
+stat(s, 0.6, 1.75, 2.6, "4", "fixed in review, incl. the liquidity floor (PR #3)", h=1.45)
 stat(s, 0.6, 3.3, 2.6, "2", "tested: LCR level bias, pre-2022 LCR rates", USB, h=1.45)
 stat(s, 0.6, 4.85, 2.6, "7", "handled in code or disclosed", MUTED, h=1.45)
-rows = [["Finding", "Size", "Outcome"],
-        ["2023Q3 LCR disclosure missing; interpolation used 2024Q1 data", "2 decisions", "Fixed: carried forward; P&L unchanged"],
-        ["LCR lacked the 40% Level 2 cap; Ginnie Mae MBS not Level 1", "all quarters", "Fixed: Test A 2015–22 P&L 3.96 → 3.79"],
-        ["USB's hedges are not in the Call Report", "benchmark", "Fixed: M0-H from 10-K / 10-Q"],
-        ["Our LCR of USB's book is 0.13 above its disclosure (2022–25)", "level bias", "Tested: LCR ≥ 110% or 120% costs ≤ $0.09bn"],
-        ["No LCR disclosure before 2022Q3", "Test A", "Tested: rates × 0.8 / × 1.2, risk result unchanged"],
-        ["Revised vintages; 1.5% non-agency MBS; Treasury split assumed", "small", "Disclosed"]]
-table(s, rows, 3.5, 1.75, 9.2, [4.6, 1.4, 3.2], row_h=0.65, size=13)
+ex = D["dedimm"]["oos"][MAIN]
+rows = [["Finding", "Outcome"],
+        ["LCR lacked the 40% Level 2 cap; Ginnie Mae MBS not Level 1", "Fixed: Test A P&L 3.96 → 3.79, risk unchanged"],
+        ["USB's hedges are not in the Call Report", "Fixed: benchmark M0-H from 10-K / 10-Q"],
+        ["2023Q3 LCR disclosure missing; interpolation looked ahead", "Fixed: carried forward; P&L unchanged"],
+        ["Plan could hold zero reserves; line counted as cash on day 1", f"Fixed (PR #3): Test A P&L 3.79 → {mo[MAIN]['cum_pnl']:.2f}; execution 6 → {ex['exec_q']} quarters"],
+        ["Our LCR of USB's book is 0.13 above its disclosure", "Tested: LCR ≥ 110% or 120% costs ≤ $0.09bn"],
+        ["No LCR disclosure before 2022Q3", "Tested: rates × 0.8 / × 1.2, risk unchanged"]]
+table(s, rows, 3.5, 1.75, 9.2, [4.6, 4.6], row_h=0.62, size=13, bold_cells=((4, 1),))
 note(s, "No realised outcome enters a C2 decision: realised rates, funding and equity are used only by the ledger after the LP is solved.", 6.45)
 
-# ================================================================== 7 F1
-s = slide("F1: no rate model beats the forward curve", "Average RMSE across maturities at a 3-month horizon, basis points (lower is better)",
-          notes=("The Diebold–Mariano test against the random walk is insignificant for the forward curve and VAR, and "
-                 "significantly worse for XGBoost. The honest use of F1 is as a scenario generator."))
+# ================================================================== 7 F1 (+ why VAR)
+lm = D["lam"]; mv = D["mlv"]
+s = slide("F1: no model beats the forward curve; VAR sizes the scenarios",
+          "Average RMSE across maturities at a 3-month horizon, basis points (lower is better)",
+          notes=("The Diebold–Mariano test against the random walk is insignificant for the forward curve (t = −0.38) and "
+                 "VAR, and significantly worse for XGBoost. The level factor is shrunk fully to no change; VAR only tilts "
+                 "the slope. VAR is used because a scenario set needs a joint error distribution; the forward curve is one "
+                 "path. With the forward curve as the centre decisions differ but outcomes do not, so we keep the "
+                 "pre-registered model."))
 labs = ["Forward curve", "No change", "VAR (ours)", "XGBoost"]
 chart(s, XL_CHART_TYPE.COLUMN_CLUSTERED, labs,
       [("Evaluation 2010–25 (model selection)", [D["f1"]["dev"][m] for m in ["FWD", "RW", "VAR", "XGB"]]),
        ("Test B 2026", [D["f1"]["holdout"][m] for m in ["FWD", "RW", "VAR", "XGB"]])],
-      0.6, 1.7, 7.6, 4.65, [MODEL, USB], labels=True, ymin=0, ymax=60, yfmt="0")
-box(s, 8.6, 1.8, 4.1, 4.45)
-text(s, "How F1 is used", 8.9, 2.0, 3.5, 0.4, size=18, bold=True, color=NAVY)
-bullets(s, ["The forward curve is the bank's own baseline and the best centre forecast.",
-            "F1's drift is shrunk toward no change, with a weight estimated in real time.",
-            "F1 sizes the scenario fan from its real-time errors; it does not bet on rates."], 8.9, 2.55, 3.6, 3.6, size=15)
-
-# ================================================================== F1 why VAR (v8)
-lm = D["lam"]; mv = D["mlv"]
-s = slide("Why the scenarios use VAR, not the forward curve",
-          "Real-time shrinkage weight λ on the VAR forecast (0 = no change, 1 = full VAR), average per period",
-          notes=("The forward curve's lower RMSE is not significant (DM −0.38). The level factor is shrunk fully to "
-                 "no change in every quarter; VAR only informs the slope. VAR is used because a scenario set needs a "
-                 "joint error distribution, which VAR provides; the forward curve is one path. With the forward curve as "
-                 "the centre (FWD-XGB) decisions differ but outcomes do not, so we keep the pre-registered model."))
-chart(s, XL_CHART_TYPE.COLUMN_CLUSTERED, ["Level", "Slope", "Curvature"],
-      [(lab, [lm[k][c] for c in "LSC"]) for lab, k in W3], 0.6, 1.7, 6.2, 4.6, [PALE, MODEL, USB],
-      labels=True, fmt="0.00", ymin=0, ymax=1, yfmt="0.0", gap=60)
-rows = [["Single-period C2, cum. P&L / vol, $bn", "Test A", "Validation", "Test B"]]
-for lab, k in [("VAR centre (main)", "VAR-XGB"), ("Forward curve centre", "FWD-XGB"), ("No-change centre", "RW-XGB")]:
+      0.6, 1.7, 6.3, 4.65, [MODEL, USB], labels=True, ymin=0, ymax=60, yfmt="0")
+rows = [["Same C2, cum. P&L / vol, $bn", "Test A", "Valid.", "Test B"]]
+for lab, k in [("VAR centre (main)", "VAR-XGB"), ("Forward-curve centre", "FWD-XGB"), ("No-change centre", "RW-XGB")]:
     rows.append([lab] + [f"{mv[f'base|{w}|{k}']['pnl']:.2f} / {mv[f'base|{w}|{k}']['vol']:.2f}" for w in ["oos", "dev", "holdout"]])
-table(s, rows, 7.1, 1.75, 5.6, [2.3, 1.1, 1.1, 1.1], row_h=0.55, size=12)
-bullets(s, ["Forward curve beats no change by 0.6bp at 3 months: not significant (DM t = −0.38).",
-            "λ(level) = 0 always: the level forecast is no change; VAR only tilts the slope.",
-            "A scenario set needs a joint error distribution; VAR's real-time errors size the fan.",
-            "Same outcomes with either centre; the main model was frozen and pre-registered."], 7.1, 4.15, 5.6, 2.3, size=14)
+table(s, rows, 7.2, 1.75, 5.5, [2.2, 1.1, 1.1, 1.1], row_h=0.52, size=12)
+bullets(s, ["Forward curve beats no change by 0.6bp: not significant.",
+            f"Real-time shrinkage: λ(level) = {lm['dev']['L']:.0f}, so the level forecast is no change; VAR tilts the slope.",
+            "A scenario set needs a joint error distribution: VAR's real-time errors size the fan.",
+            "Same outcomes with any centre; the main model stays pre-registered."], 7.2, 3.95, 5.5, 2.4, size=14)
 
-# ================================================================== 8 F2
-s = slide("F2: peer banks show USB what its tail looks like",
-          "Share of quarters with USB's deposit growth below the forecast 5% quantile, 2015–25 (target 5%)",
-          notes=("Quantile regression targets the tail directly, and making it rate-conditional links F1 to F2. Beyond "
-                 "the quantile, peer breaches overshoot by about 6pp on average; layer one adds a cash floor and layer two "
-                 "keeps the regulatory run-off for that reason."))
-fb = D["f2_breach"]
+# ================================================================== 8 F2 (+ why peers)
+fb = D["f2_breach"]; fo = D["f2_own"]
+s = slide("F2: peer banks show USB what its deposit tail looks like",
+          "Left: share of quarters below the forecast 5% quantile, 2015–25 (target 5%). Right: the 2022–23 rate shock, %",
+          notes=("Quantile regression targets the tail directly, and making it rate-conditional links F1 to F2. USB has about "
+                 "80 quarters, none of them a run; an empirical quantile cannot fall below what was observed. The peer panel "
+                 "(318 banks) borrows the cross-section: banks with USB-like balance sheets that went through the 2022–23 "
+                 "shock. Cost: slightly higher pinball loss in calm quarters (0.27 vs 0.21)."))
 chart(s, XL_CHART_TYPE.COLUMN_CLUSTERED, ["F2: peer-trained", "USB's own history"],
       [("Breach rate", [fb["F2 (peer-trained, rate-conditional)"], fb["USB own history"]])],
-      0.6, 1.7, 4.4, 4.65, [MODEL], labels=True, fmt='0.0"%"', ymin=0, ymax=14, yfmt='0"%"', gap=80)
-ch = chart(s, XL_CHART_TYPE.LINE, year_labels(fpth["qtr"]),
-           [("USB realised deposit growth", fpth["realised"]), ("F2 5% quantile", fpth["q05"])],
-           5.3, 1.7, 7.4, 4.65, [USB, MODEL], yfmt='0"%"', skip=4, title="Quarterly growth, %")
-note(s, f"USB's own history understates its tail ({fb['USB own history']:.1f}% breaches). F2 is slightly conservative "
-        f"({fb['F2 (peer-trained, rate-conditional)']:.1f}%); its one miss is {', '.join(f2_miss)} (−4.1%). The LCR run-off "
-        "(−18.5% in 30 days) is never breached: it is a stress, not a forecast.", 6.4)
-
-# ================================================================== F2 why peers (v8)
-fo = D["f2_own"]; ef = D["energy_f2"]
-s = slide("Why USB's own history understates its deposit tail",
-          "Forecast 5% quantile of USB's next-quarter deposit growth vs the realised value, %",
-          notes=("USB has about 80 quarters, none of them a run; an empirical quantile cannot fall below what was "
-                 "observed and is far milder. The peer panel (318 banks) borrows the cross-section: banks with USB-like "
-                 "balance sheets that were hit by the 2022–23 rate shock. Conditioning on the rate scenario widens the "
-                 "tail as rates rise. Cost: slightly higher pinball loss in calm quarters (0.27 vs 0.21)."))
+      0.6, 1.7, 4.6, 4.6, [MODEL], labels=True, fmt='0.0"%"', ymin=0, ymax=14, yfmt='0"%"', gap=80,
+      title="Breach rate of the 5% quantile")
 chart(s, XL_CHART_TYPE.COLUMN_CLUSTERED, ["2022Q4", "2023Q1"],
-      [("Realised", [fo[f"{q}|GX"]["y"] for q in ["2022Q4", "2023Q1"]]),
-       ("USB own history", [fo[f"{q}|U1"]["q05"] for q in ["2022Q4", "2023Q1"]]),
-       ("Peer-trained XGB", [fo[f"{q}|GX"]["q05"] for q in ["2022Q4", "2023Q1"]])],
-      0.6, 1.7, 5.9, 4.6, [INK, USB, MODEL], labels=True, fmt="0.0", ymin=-6, ymax=0, yfmt="0", gap=60,
-      title="Rate-shock quarters")
-chart(s, XL_CHART_TYPE.COLUMN_CLUSTERED, ["No rate change", "Realised 2026 move", "Fed +100bp, 10y +75bp"],
-      [("USB own history", [r["USB_own_history_q05_pct"] for r in ef[:3]]),
-       ("Peer-trained XGB", [r["F2_XGB_q05_pct"] for r in ef[:3]])],
-      6.8, 1.7, 5.9, 4.6, [USB, MODEL], labels=True, fmt="0.0", ymin=-4, ymax=0, yfmt="0.0", gap=60,
-      title="Target 2026Q4, by rate scenario")
-note(s, "Own history: short, no run, one number for every scenario. Peers: a cross-section that went through the 2022–23 "
-        "shock, and a tail that deepens as rates rise. 10% coverage for USB, Validation: own history 14.0%, peers 4.7%.", 6.4)
+      [("Realised", [fo[f"{q_}|GX"]["y"] for q_ in ["2022Q4", "2023Q1"]]),
+       ("USB own history", [fo[f"{q_}|U1"]["q05"] for q_ in ["2022Q4", "2023Q1"]]),
+       ("Peer-trained XGB", [fo[f"{q_}|GX"]["q05"] for q_ in ["2022Q4", "2023Q1"]])],
+      5.5, 1.7, 7.2, 4.6, [INK, USB, MODEL], labels=True, fmt="0.0", ymin=-6, ymax=0, yfmt="0", gap=60,
+      title="Forecast 5% quantile vs realised deposit growth")
+note(s, f"Own history: short, no run, one number for every scenario ({fb['USB own history']:.1f}% breaches). Peers: a tail that "
+        f"deepens as rates rise ({fb['F2 (peer-trained, rate-conditional)']:.1f}%). The LCR run-off (−18.5% in 30 days) is a "
+        "stress, not a forecast, and is never breached.", 6.4)
 
 # ================================================================== supply & demand (v8)
 s = slide("Liquidity supply and demand, defined",
@@ -416,11 +389,11 @@ text(s, "D(s) = max(0, −Q₀.₀₅(s)) · Dep  +  ρⁿᵈ · Dep  +  margin 
 text(s, "F2 deposit run-off · non-deposit outflows (LCR) · pledged collateral · pay-fixed swaps", 0.85, 2.7, 6.0, 0.45, size=12, color=MUTED)
 box(s, 0.6, 3.45, 6.4, 1.55)
 text(s, "Liquidity Supply", 0.85, 3.55, 6.0, 0.4, size=17, bold=True, color=MODEL)
-text(s, "S(s) = Σᵢ (xᵢ − eᵢ)(1 − lossᵢ(s) − haircutᵢ)  +  k", 0.85, 4.0, 6.0, 0.4, size=14, bold=True)
+text(s, "S(s) = Σᵢ (xᵢ − eᵢ)(1 − lossᵢ(s) − haircutᵢ)  +  k   (k only from day 30)", 0.85, 4.0, 6.0, 0.4, size=14, bold=True)
 text(s, "unencumbered holdings after price loss and fire-sale haircut · committed line", 0.85, 4.45, 6.0, 0.45, size=12, color=MUTED)
 box(s, 0.6, 5.2, 6.4, 1.05, fill=NAVY)
-text(s, "Hard:  S(s) − D(s) ≥ 1% of deposits for all s;  LCR ≥ 100%;  margins ≥ 0 on day 1, 7, 30",
-     0.85, 5.2, 6.0, 1.05, size=15, bold=True, color=WHITE, anchor=MSO_ANCHOR.MIDDLE)
+text(s, "Hard:  S(s) − D(s) ≥ 1% of deposits for all s;  margins ≥ 0 on day 1, 7, 30;  reserves ≥ 3.6% of deposits;  LCR ≥ 100%",
+     0.85, 5.2, 6.0, 1.05, size=14, bold=True, color=WHITE, anchor=MSO_ANCHOR.MIDDLE)
 ch = chart(s, XL_CHART_TYPE.COLUMN_STACKED, ["Demand D(s) = 58.7", "Supply S(s) = 112.5"],
            [("Deposit run-off (F2, 2.94%)", [15.9, None]), ("Non-deposit outflows (7.9%)", [42.8, None]),
             ("Cash + securities after haircuts", [None, 112.5])],
@@ -536,7 +509,7 @@ for i, (lab, k) in enumerate(W3):
     e = di[k][MAIN]
     x = 0.6 + i * 4.1
     box(s, x, 5.45, 3.8, 0.9)
-    text(s, f"{lab}: {e['exec_q']} quarters, ${e['raised']:.1f}bn raised, ${e['exec_mn']:.0f}mn cost, 0 unresolved",
+    text(s, f"{lab}: {e['exec_q']} quarter{'' if e['exec_q'] == 1 else 's'}, ${e['raised']:.1f}bn raised, ${e['exec_mn']:.0f}mn cost, 0 unresolved",
          x + 0.2, 5.45, 3.45, 0.9, size=13, anchor=MSO_ANCHOR.MIDDLE)
 note(s, "Ticket: buy $19.9bn of 2y notes funded from reserves, enter $8.5bn of pay-fixed swaps. Repo-shut stress: gaps "
         "closed by note and MBS sales, still 0 unresolved.", 6.45)
@@ -591,28 +564,11 @@ box(s, 8.6, 1.8, 4.1, 4.45)
 bullets(s, [f"Quarters in Test A 2015–22: {mo['M0']['n_rising']:.0f} rising, {mo['M0']['n_flat']:.0f} flat, {mo['M0']['n_falling']:.0f} falling.",
             "A shorter net duration gains when rates rise and gives some back when they fall.",
             "Rates rose on net over the sample, which favours a shorter book.",
-            "The model does not out-forecast rates (slide 7)."], 8.9, 2.0, 3.6, 4.1, size=15)
-
-# ================================================================== 15 net duration
-s = slide("Hedged carry: more MBS, shorter net duration", "Pool duration net of pay-fixed swaps, years",
-          notes=("The model holds more MBS for the spread and swaps out part of the rate duration (notional at most 50% of "
-                 "5y notes plus MBS). The remaining risk is the MBS–Treasury basis, stressed at 54bp. USB's pay-fixed "
-                 "hedges appear in 2021 and grow from 2023."))
-chart(s, XL_CHART_TYPE.LINE, year_labels(q),
-      [("Model", D["netdur"][MAIN]), ("USB with its hedges (M0-H)", D["netdur"]["M0-H"]), ("USB actual (M0)", D["netdur"]["M0"])],
-      0.6, 1.7, 8.1, 4.65, [MODEL, USBH, USB], yfmt="0.0", ymin=0, skip=4)
-rows = [["Validation avg, $bn", "USB", "Model"],
-        ["Agency MBS", f"{md['M0']['avg_mbs']:.1f}", f"{md[MAIN]['avg_mbs']:.1f}"],
-        ["Pay-fixed swaps", f"{md['M0-H']['avg_swaps']:.1f}*", f"{md[MAIN]['avg_swaps']:.1f}"],
-        ["Cash + T-bills", f"{md['M0']['avg_cash_bills']:.1f}", f"{md[MAIN]['avg_cash_bills']:.1f}"],
-        ["Secured borrowing", f"{md['M0']['avg_borrow']:.1f}", f"{md[MAIN]['avg_borrow']:.1f}"],
-        ["Net duration, Test A (yrs)", f"{mo['M0']['avg_duration_net_of_swaps']:.2f}", f"{mo[MAIN]['avg_duration_net_of_swaps']:.2f}"]]
-table(s, rows, 9.0, 1.8, 3.7, [2.0, 0.85, 0.85], row_h=0.58, size=12)
-text(s, "* USB's disclosed hedges (M0-H)", 9.0, 5.4, 3.7, 0.3, size=12, color=MUTED, italic=True)
+            "The model does not out-forecast rates (F1 slide)."], 8.9, 2.0, 3.6, 4.1, size=15)
 
 # ================================================================== composition (v8)
 dv = D["metrics"]["dev"]
-s = slide("Model vs USB: more hedged MBS, less idle cash, less borrowing",
+s = slide("Hedged carry: more MBS, more swaps, shorter net duration",
           "Average holdings, Validation 2022Q3–2025Q3, $bn (swaps are notional, not balance-sheet assets)",
           notes=("USB's swap figure is its disclosed pay-fixed fair-value-hedge notional (10-K/10-Q). The model buys "
                  "carry in agency MBS and hedges much of its rate risk with swaps, keeps less idle cash, and repays "
@@ -622,9 +578,11 @@ chart(s, XL_CHART_TYPE.COLUMN_CLUSTERED, ["Agency MBS", "Pay-fixed swaps", "Cash
        ("Model", [dv[MAIN]["avg_mbs"], dv[MAIN]["avg_swaps"], dv[MAIN]["avg_cash_bills"], dv[MAIN]["avg_borrow"]])],
       0.6, 1.7, 8.2, 4.65, [USB, MODEL], labels=True, fmt="0", ymin=0, yfmt="0", gap=60)
 for i, (big, lab) in enumerate([(f"+{dv[MAIN]['avg_mbs'] - dv['M0']['avg_mbs']:.0f}", "$bn more agency MBS for carry"),
-                                (f"+{dv[MAIN]['avg_swaps'] - dv['M0-H']['avg_swaps']:.0f}", "$bn more pay-fixed swaps to hedge it"),
-                                (f"−{dv['M0']['avg_borrow'] - dv[MAIN]['avg_borrow']:.0f}", "$bn less secured borrowing")]):
+                                (f"+{dv[MAIN]['avg_swaps'] - dv['M0-H']['avg_swaps']:.0f}", "$bn more pay-fixed swaps to hedge it (vs USB's disclosed swaps)"),
+                                (f"{mo[MAIN]['avg_duration_net_of_swaps']:.1f} vs {mo['M0']['avg_duration_net_of_swaps']:.1f}", "years net duration, model vs USB, Test A 2015–22")]):
     stat(s, 9.2, 1.75 + i * 1.55, 3.5, big, lab, h=1.4)
+note(s, f"Less idle cash ({dv['M0']['avg_cash_bills']:.0f} → {dv[MAIN]['avg_cash_bills']:.0f}) and less secured borrowing "
+        f"({dv['M0']['avg_borrow']:.0f} → {dv[MAIN]['avg_borrow']:.0f}). Remaining risk: the MBS–Treasury basis, stressed at 54bp.", 6.4)
 
 # ================================================================== 16 LCR and capital
 s = slide("The model spends liquidity headroom, not capital",
@@ -753,27 +711,11 @@ chart(s, XL_CHART_TYPE.COLUMN_CLUSTERED, [p["quarter"] for p in pl],
       [("Reserves", [p["res"] for p in pl]), ("Agency MBS", [p["mbs"] for p in pl]),
        ("Pay-fixed swaps", [p["swap"] for p in pl]), ("Secured borrowing", [p["borrow"] for p in pl])],
       0.6, 1.7, 8.0, 4.65, [PALE, MODEL, USBH, USB], labels=True, fmt="0", ymin=0, yfmt="0", gap=40)
-stat(s, 9.0, 1.8, 3.7, "0.2–3.4", "$mn per quarter: value of planning, i.e. extra P&L over the single-quarter decision")
+stat(s, 9.0, 1.8, 3.7, "0.1–5.3", "$mn per quarter, window averages: value of planning, i.e. extra planned P&L over the single-quarter decision")
 box(s, 9.0, 4.1, 3.7, 2.15)
 bullets(s, ["Each decision is checked along four quarters.",
+            "Planned reserves never fall below the 3.6% floor ($19.5bn).",
             "Late stages reach for carry (end-of-horizon effect), so the plan is re-solved every quarter."], 9.25, 4.3, 3.3, 1.9, size=14)
-
-# ================================================================== 19 review fixes
-s = slide("What the review changed", "Three issues raised by the team review, each fixed and rerun on every window",
-          notes=("These changes made the claims smaller and easier to defend. The Validation 2022–25 risk claim is withdrawn; the "
-                 "Test A 2015–22 claim survives every benchmark."))
-for i, (t, d, r, c) in enumerate([
-        ("LCR rules", "Level 2 ≤ 40% of HQLA; Ginnie Mae MBS count as Level 1", "Test A 2015–22 P&L 3.96 → 3.79; risk result unchanged", MODEL),
-        ("Benchmark hedges", "M0-H adds USB's disclosed pay-fixed swaps (10-K / 10-Q)", "Validation 2022–25 risk advantage disappears; Test A 2015–22 holds", USBH),
-        ("Look-ahead", "Missing 2023Q3 LCR disclosure carried forward, not interpolated", "LCR of two decisions changes; P&L unchanged", USB)]):
-    yy = 1.8 + i * 1.45
-    badge(s, 0.6, yy + 0.17, 0.8, str(i + 1), c, size=22)
-    box(s, 1.7, yy, 11.0, 1.15)
-    text(s, t, 1.95, yy, 2.4, 1.15, size=18, bold=True, color=NAVY, anchor=MSO_ANCHOR.MIDDLE)
-    text(s, d, 4.4, yy, 4.4, 1.15, size=15, anchor=MSO_ANCHOR.MIDDLE)
-    text(s, r, 8.95, yy, 3.6, 1.15, size=15, bold=True, color=MODEL, anchor=MSO_ANCHOR.MIDDLE)
-note(s, "The 2026Q3 forward decision was re-recorded once (Amendment 1) before any outcome existed; its outcome is "
-        "published around the end of January 2027.", 6.3)
 
 # ================================================================== 20 claims
 s = slide("What we can and cannot claim",
